@@ -1,6 +1,7 @@
 //! anitube-tui — термінальний клієнт для anitube.in.ua.
 
 mod app;
+mod hosts;
 mod parse;
 mod player;
 mod site;

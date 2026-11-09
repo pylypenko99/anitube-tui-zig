@@ -1,8 +1,10 @@
-//! Розбір сторінок anitube.in.ua (DLE CMS) і вбудованого плеєра ASHDI.
+//! Розбір сторінок anitube.in.ua (DLE CMS).
 
 use std::collections::HashMap;
 
 use scraper::{ElementRef, Html, Node, Selector};
+
+use crate::hosts::{self, Host};
 
 pub const BASE: &str = "https://anitube.in.ua";
 
@@ -100,24 +102,19 @@ impl Group {
         self.path.last().map_or("", |p| strip_player(p))
     }
 
-    /// Чи можна дістати прямий потік для mpv.
+    /// Чи вміє програма дістати з цього плеєра пряме посилання для mpv.
     pub fn playable(&self) -> bool {
-        self.episodes.first().is_some_and(|e| is_direct(&e.url))
+        self.episodes.first().is_some_and(|e| Host::of(&e.url).is_some())
+    }
+
+    /// Чому плеєр не працює, якщо його хостингу більше не існує.
+    pub fn dead(&self) -> Option<&'static str> {
+        self.episodes.first().and_then(|e| hosts::dead(&e.url))
     }
 }
 
 fn strip_player(label: &str) -> &str {
     label.strip_prefix("ПЛЕЄР ").unwrap_or(label)
-}
-
-/// Плеєр, сторінка якого містить пряме HLS-посилання (зараз лише ASHDI).
-pub fn is_direct(url: &str) -> bool {
-    host(url).is_some_and(|h| h == "ashdi.vip" || h.ends_with(".ashdi.vip"))
-}
-
-fn host(url: &str) -> Option<&str> {
-    let rest = url.split_once("://")?.1;
-    rest.split(['/', '?', '#']).next()
 }
 
 pub fn absolute(href: &str) -> String {
@@ -351,14 +348,6 @@ pub fn parse_playlist_html(html: &str) -> Vec<Group> {
     groups.into_iter().map(|(_, group)| group).collect()
 }
 
-/// Пряме HLS-посилання зі сторінки ASHDI: `new Playerjs({file: '…/index.m3u8'})`.
-pub fn parse_ashdi(html: &str) -> Option<String> {
-    let config = html.find("new Playerjs(").map_or(html, |i| &html[i..]);
-    let file = js_string(config, "file")?;
-    let file = file.trim();
-    (file.starts_with("https://") || file.starts_with("http://")).then(|| file.to_string())
-}
-
 /// Пари «Назва: значення» з блоків `<dt>`/`<strong>` … `<hr>`.
 fn info_fields(container: ElementRef) -> Vec<(String, String)> {
     fn flush(current: &mut Option<(String, String)>, fields: &mut Vec<(String, String)>) {
@@ -405,7 +394,7 @@ fn info_fields(container: ElementRef) -> Vec<(String, String)> {
 }
 
 /// Значення JS-рядка `key = '…'` або `key: "…"`.
-fn js_string(src: &str, key: &str) -> Option<String> {
+pub(crate) fn js_string(src: &str, key: &str) -> Option<String> {
     let mut from = 0;
     while let Some(pos) = src[from..].find(key) {
         let start = from + pos;
@@ -460,7 +449,6 @@ mod tests {
     const SEARCH_EMPTY: &str = include_str!("../tests/fixtures/search_empty.html");
     const ANIME: &str = include_str!("../tests/fixtures/anime.html");
     const PLAYLIST: &str = include_str!("../tests/fixtures/playlist.json");
-    const ASHDI: &str = include_str!("../tests/fixtures/ashdi.html");
 
     #[test]
     fn catalog_cards_and_pagination() {
@@ -557,7 +545,6 @@ mod tests {
         assert!(first.playable());
         let moon = &groups[1];
         assert_eq!(moon.player(), "MOON");
-        assert!(!moon.playable());
         assert_eq!(
             groups.iter().filter(|g| g.path[0] == "ОЗВУЧЕННЯ").count(),
             6
@@ -568,15 +555,5 @@ mod tests {
     fn playlist_error_message_is_reported() {
         let err = parse_playlist_response(r#"{"success":false,"message":"Помилка 200"}"#);
         assert_eq!(err.unwrap_err(), "Помилка 200");
-    }
-
-    #[test]
-    fn ashdi_embed_gives_hls_url() {
-        assert_eq!(
-            parse_ashdi(ASHDI).as_deref(),
-            Some(
-                "https://ashdi.vip/video09/1/new/bagryana_maska/s01/s01ep01_294356/hls/DK6Xi3WMjuRZmhH+Bow=/index.m3u8"
-            )
-        );
     }
 }

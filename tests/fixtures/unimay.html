@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+    <script src="https://cdn.plyr.io/3.7.8/plyr.js"></script>
+    <link rel="stylesheet" href="https://cdn.plyr.io/3.7.8/plyr.css" />
+    <script src="https://kit.fontawesome.com/0d2149de46.js" crossorigin="anonymous"></script>
+    <style>@font-face {
+    font-family: 'Local-Century Gothic';
+    src: url('/Century Gothic.ttf') format('truetype');
+    /* Add additional src declarations for different file formats if necessary */
+}
+html {
+    font-family: "Local-Century Gothic";
+}
+
+.video-js .vjs-control-bar {
+    background-color: black;
+}
+
+.video-js .vjs-slider {
+    background-color: rgb(169 129 129 / 50%);
+}
+
+.vjs-progress-holder .vjs-load-progress, .video-js .vjs-progress-holder .vjs-load-progress div {
+    background-color: #7d2423;
+}
+
+.video-js .vjs-tech:focus {
+    outline: none;
+}
+
+.video-js .vjs-play-control:focus {
+    outline: none;
+}
+
+.video-js .vjs-big-play-button {
+    background-color: red;
+    width: 1.63332em;
+    border-color: red;
+    border-radius: 100%;
+    margin-left: -0.81666em;
+    transition: 0.2s;
+}
+
+.video-js .vjs-big-play-button:hover {
+    scale: 1.1;
+    transition: scale 0.3s;
+}
+
+.video-js:hover .vjs-big-play-button,
+.video-js:hover .vjs-menu-button .vjs-menu-content {
+    background-color: #f50000; /* Replace with your desired color and alpha value */
+    border-color: #f50000;
+}
+
+.video-js.vjs-fluid:not(.vjs-audio-only-mode) {
+    border-bottom-right-radius: 5px;
+    border-bottom-left-radius: 5px;
+    overflow: hidden;
+}
+
+.vjs-poster img {
+    height: auto;
+    width: 100%;
+}
+
+.video-js {
+    margin-bottom: 20px;
+}
+
+.radio-buttons {
+    display: flex;
+    gap: 20px;
+    margin-top: 10px;
+}
+
+.radio-buttons label {
+    cursor: pointer;
+}
+
+.radio-buttons input[type='radio'] {
+    margin-right: 5px;
+}
+
+:root {
+    --plyr-color-main: #91b6c9; /* Replace with your desired color value */
+    --plyr-menu-background: #0f0e0e;
+    --plyr-menu-back-border-shadow-color: #404d4f;
+    --plyr-badge-background: #404d4f;
+    --plyr-menu-item-arrow-color: #404d4f;
+    --plyr-menu-color: white;
+    --plyr-tooltip-color: white;
+    --plyr-tooltip-background: #151515;
+    /*--plyr-range-fill-background:green;*/
+
+}
+
+video.plyr-react {
+    width: 100%;
+    height: 100%;
+    object-fit: fill; /* This property makes the video fill the container */
+}
+.plyr__menu__container .plyr__control--back:after {
+    border-right-color: #ffffff;
+}
+.plyr__menu__container .plyr__control--forward:after {
+    border-left-color: #ffffff;
+}
+.plyr__menu__container .plyr__control--back::before {
+    background: #5b6d73;
+}
+.plyr__menu__container .plyr__control[role=menuitemradio]:after {
+    background: black;
+}
+
+.plyr__poster {
+    display: none;
+}
+
+
+.my__time__marker {
+    background: rgb(0, 166, 255);
+    background: linear-gradient(97deg, rgb(0, 128, 255) 0%, rgb(95, 185, 190) 100%);
+    font-size: 14px;
+    font-weight: bold;
+    display: none;
+    align-items: center;
+    position: absolute;
+    bottom: 92px;
+    right: 3%;
+    color: white;
+    padding: 10px 20px;
+    /*border-style: solid;*/
+    /*border-width: 0px;*/
+    /*border-bottom-width: 2px;*/
+    /*border-left-width: 2px;*/
+    /*border-color: #c90505;*/
+    /*border-left-color: #b70404;*/
+    border-radius: 10px;
+    user-select: none;
+    cursor: pointer;
+    z-index: 4;
+    filter: drop-shadow(0 0 0.75rem rgba(0, 0, 0, 0.42));
+}
+
+.plyr--video .plyr__controls {
+    z-index: 5;
+}
+
+.marker-text {
+    font-size: 14px;
+}
+
+.fullscreen .my__time__marker {
+    position: fixed;
+    bottom: 20px; /* Adjust this value as needed */
+    right: 20px; /* Adjust this value as needed */
+    z-index: 999;
+}
+
+.plyr--video {
+    max-height: 100%;
+}
+
+.plyr__progress {
+    position: absolute;
+    width: calc(100% - 40px);
+    bottom: 52px;
+    left: 20px;
+}
+
+.my-forward-btn:hover {
+    background: #ee00ff;
+}
+
+@media screen and (max-width: 700px){
+    .plyr__progress {
+        bottom: 47px;
+        left: 20px;
+    }
+}
+</style>
+</head>
+<style>
+    body {
+        background-color: #151515;
+        margin: 0; /* Remove default margin to avoid scrolling */
+    }
+    .container {
+        display: flex;
+        justify-content: center;
+        flex-direction: column;
+        height: 100vh;
+    }
+    .content {
+        flex: 1; /* Grow to fill available space */
+    }
+    .forbidden_container {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background-color: #0f0e0e;
+        color: white;
+        font-family: Arial;
+    }
+
+    .link {
+        text-decoration: none;
+        color: #708090;
+    }
+
+    h6 {
+        margin-top: 0;
+        color: #b2b2b2;
+        user-select: none;
+    }
+
+    h1 {
+        user-select: none;
+    }
+
+    @media (max-width: 700px){
+        h1 {
+          font-size: 15px;
+        }
+
+        h6 {
+            font-size: 9px;
+        }
+    }
+
+
+</style>
+<body class="container">
+
+
+                <video class="content" id="um-player" controls crossorigin playsinline poster="https://img.unimay.media/da7f2788-9aa5-4581-a3f8-1b1cecaa0797"></video>
+            <script src="https://cdn.rawgit.com/video-dev/hls.js/18bb552/dist/hls.min.js"></script>
+            <script>
+                function generateUUID() {
+                    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                        var r = Math.random() * 16 | 0,
+                            v = c === 'x' ? r : (r & 0x3 | 0x8);
+                        return v.toString(16);
+                    });
+                }
+
+                document.addEventListener('DOMContentLoaded', () => {
+
+                    const userUuid = generateUUID();
+                    let currentQuality = "unknown";
+
+                    const source = "https://api.unimay.media/v1/hls/c0fba9d2-a810-478e-bac8-d744b85f1585.m3u8";
+                    const uuid = "c0fba9d2-a810-478e-bac8-d744b85f1585";
+
+                    let opening = null;
+                    let ending = null;
+
+                    let openingStr;
+                    let openingParts;
+
+                    let endingStr;
+                    let endingParts;
+                        endingStr = "6900/6953";
+                        endingParts = endingStr.split('/');
+
+                        if (endingParts.length === 2) {
+                            let from = parseInt(endingParts[0], 10);
+                            let to = parseInt(endingParts[1], 10);
+
+                            if (!isNaN(from) && !isNaN(to)) {
+                                ending = {
+                                    from:from,
+                                    to:to
+                                }
+                            }
+                        }
+
+                    let markerOptions;
+                    if (opening != null || ending != null) {
+                        const newMarkerOptions = {
+                            enabled: true,
+                            points: [],
+                        };
+
+                        if (opening != null) {
+                            const startValue = opening.from;
+                            const endValue = opening.to;
+                            for (let time = startValue; time <= endValue; time++) {
+                                newMarkerOptions.points.push({time, label: "Опенінг"});
+                            }
+                        }
+
+                        if (ending != null) {
+                            const startValue = ending.from;
+                            const endValue = ending.to;
+                            for (let time = startValue; time <= endValue; time++) {
+                                newMarkerOptions.points.push({time, label: "Ендінг"});
+                            }
+                        }
+
+
+                       markerOptions = newMarkerOptions;
+
+                    }
+
+                    const supported = Hls.isSupported();
+                    const isIOS = /(iPad|iPhone|iPod)/g.test(navigator.userAgent);
+                    let controls;
+                    let tooltips = false;
+                    if (isIOS || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) {
+                        controls = ['play-large', 'play', 'rewind', 'fast-forward', 'progress', 'current-time', 'duration', 'mute', 'settings', 'airplay', 'fullscreen'];
+                    } else {
+                        controls = ['play-large', 'play', 'rewind', 'fast-forward', 'progress', 'current-time', 'duration', 'mute', 'volume', 'captions', 'pip', 'settings', 'airplay', 'fullscreen'];
+                    }
+
+                    const localization = {
+                        restart: 'Перезапуск',
+                        rewind: 'Назад на {seektime}с',
+                        play: 'Пуск',
+                        pause: 'Пауза',
+                        fastForward: 'Вперед на {seektime}с',
+                        seek: 'Шукати',
+                        seekLabel: '{currentTime} з {duration}',
+                        played: 'Відтворено',
+                        buffered: 'Буферизовано',
+                        currentTime: 'Поточний час',
+                        duration: 'Тривалість',
+                        volume: 'Гучність',
+                        mute: 'Замовкни',
+                        unmute: 'Увімкнути звук',
+                        enableCaptions: 'Увімкнути субтитри',
+                        disableCaptions: 'Вимкнути субтитри',
+                        download: 'Завантажити',
+                        enterFullscreen: 'На повний екран',
+                        exitFullscreen: 'На малий екран',
+                        frameTitle: 'Player for {title}',
+                        captions: 'Субтитри',
+                        settings: 'Налаштуваня',
+                        pip: 'Картинка в картинці',
+                        menuBack: 'Назад',
+                        speed: 'Швидкість',
+                        normal: 'Звичайна',
+                        quality: 'Якість',
+                        loop: 'По кругу',
+                        start: 'Старт',
+                        end: 'Кінець',
+                        all: 'Всі',
+                        reset: 'Скинути',
+                        disabled: 'Вимкено',
+                        enabled: 'Увімкнено',
+                        advertisement: 'Реклама',
+                        qualityBadge: {
+                            2160: '4K',
+                            1440: '2K',
+                            1080: 'HD',
+                            720: 'HD',
+                            576: 'SD',
+                            480: 'SD',
+                        }
+                    };
+
+
+                    let playerRef = null;
+                    const videoRef = document.getElementById("um-player");
+                    let hlsRef;
+
+                    const changeSource = (newSource) => {
+                        if (!isIOS) {
+                            if (hlsRef && Hls.isSupported()) {
+                                hlsRef.loadSource(newSource);
+                                hlsRef.attachMedia(videoRef);
+                                hlsRef.on(Hls.Events.MANIFEST_PARSED, () => {
+                                    videoRef.play();
+                                });
+                            }
+                        }
+                    };
+
+                    if (!isIOS) {
+                        const initializePlayer = () => {
+                            let availableQualityOptions = [];
+
+                            const isIOS = /(iPad|iPhone|iPod)/g.test(navigator.userAgent);
+
+                            if (Hls.isSupported() && !isIOS) {
+                                hlsRef = new Hls({maxBufferLength: 60, maxMaxBufferLength: 60});
+                                hlsRef.loadSource(source);
+                                hlsRef.attachMedia(videoRef);
+
+                                plyrRef = hlsRef;
+
+                                // Event listener for when the manifest is loaded
+                                hlsRef.on(Hls.Events.MANIFEST_PARSED, () => {
+                                    const availableQualities = hlsRef.levels.map(level => ({
+                                        width: level.width,
+                                        height: level.height,
+                                        bandwidth: level.bitrate,
+                                    }));
+
+                                    availableQualityOptions = availableQualities.map(quality => quality.height);
+
+
+                                    setupPlayerWithQualityOptions(availableQualityOptions.reverse());
+                                });
+                            }
+                        };
+
+                        const setupPlayerWithQualityOptions = (qualityOptions) => {
+                            if (!isIOS) {
+                                playerRef = new Plyr(videoRef, {
+                                    controls: controls,
+                                    keyboard: {
+                                        focused: false,
+                                        global: false,
+                                    },
+                                    i18n: localization,
+                                    iconUrl: "/plyrSVG.xml",
+                                    tooltips: {
+                                        controls: tooltips,
+                                        seek: true
+                                    },
+                                    ratio: "1:1",
+                                        markers: markerOptions,
+                                    volume: 0.5,
+                                    displayDuration:true,
+                                    invertTime:false,
+                                    quality: {
+                                        forced: true,
+                                        default: 1080,
+                                        options: qualityOptions,
+                                        onChange: (newQuality) => {
+                                            setQualityLevel(newQuality);
+                                        },
+                                    },
+                                    fullscreen: {
+                                        enabled: true,
+                                        fallback: true,
+                                        iosNative: true,
+                                        container: null
+                                    }
+                                });
+                            }
+
+                            // START Shortcuts
+
+                            const handleKeyboardShortcuts = (event) => {
+                                const key = event.which || event.keyCode;
+                                const player = playerRef;
+
+                                document.activeElement.blur();
+
+                                if (!player) return;
+
+                                switch (key) {
+                                    case 70:
+                                    case 102:
+                                    case 1040:
+                                    case 1072:
+                                        player.fullscreen.toggle();
+                                        break;
+                                    case 32:
+                                    case 75:
+                                    case 1083: // Spacebar
+                                        event.preventDefault();
+                                        player.togglePlay();
+                                        break;
+                                    case 37: // Left arrow
+                                        player.rewind(5);
+                                        player.toggleControls(true);
+                                        break;
+                                    case 39: // Right arrow
+                                        player.forward(5);
+                                        player.toggleControls(false);
+                                        break;
+                                    case 38: // Up arrow
+                                        const volumeIncrease = Math.min(player.volume + 0.1, 1);
+                                        player.volume = volumeIncrease;
+                                        break;
+                                    case 40: // Down arrow
+                                        const volumeDecrease = Math.max(player.volume - 0.1, 0);
+                                        player.volume = volumeDecrease;
+                                        break;
+                                    case 77:
+                                    case 104:
+                                        player.muted = !player.muted;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                            };
+
+                            document.addEventListener('keydown', handleKeyboardShortcuts);
+
+
+                            // END Shortcuts
+
+
+
+
+                            const skipOpeningBTN = document.createElement("div");
+                            skipOpeningBTN.id = "my-skip-opening_button";
+                            skipOpeningBTN.className = "my__time__marker";
+                            skipOpeningBTN.onclick = function () {
+                                playerRef.currentTime = opening.to;
+                            };
+
+                            const textSpan2 = document.createElement("span");
+                            textSpan2.textContent = "Пропустити ";
+                            const iconElement2 = document.createElement("i");
+                            iconElement2.className = "fa-solid fa-forward";
+                            iconElement2.style.marginLeft = "5px";
+                            iconElement2.style.fontSize = "16px";
+                            skipOpeningBTN.appendChild(textSpan2);
+                            skipOpeningBTN.appendChild(iconElement2);
+
+                            document.querySelector(".plyr").appendChild(skipOpeningBTN);
+
+                            const skipEndingBTN = document.createElement("div");
+                            skipEndingBTN.id = "my-skip-ending_button";
+                            skipEndingBTN.className = "my__time__marker";
+                            skipEndingBTN.onclick = function () {
+                                playerRef.currentTime = ending.to; // Note the added parentheses
+                            };
+
+                            const textSpan = document.createElement("span");
+                            textSpan.textContent = "Пропустити";
+                            const iconElement = document.createElement("i");
+                            iconElement.className = "fa-solid fa-forward";
+                            iconElement.style.marginLeft = "5px";
+                            iconElement.style.fontSize = "16px";
+                            skipEndingBTN.appendChild(textSpan);
+                            skipEndingBTN.appendChild(iconElement);
+                            document.querySelector(".plyr").appendChild(skipEndingBTN);
+
+
+                            videoRef.addEventListener('loadedmetadata', () => {
+
+                                const storedData = localStorage.getItem(uuid);
+                                let timeFromStorage;
+
+                                if (storedData) {
+                                    const dataValues = storedData.split('/');
+                                    if (dataValues.length === 2) {
+                                        timeFromStorage = parseFloat(dataValues[0]);
+                                    }
+                                }
+
+                                if (timeFromStorage != null) {
+                                    playerRef.currentTime = parseInt(timeFromStorage);
+                                }
+                                // localStorage.setItem(urlCode, uuid);
+                            });
+
+
+                            videoRef.addEventListener('timeupdate', () => {
+                                if (videoRef !== null) {
+                                    const currentTime = videoRef.currentTime;
+
+                                    if (opening !== null && currentTime >= opening.from && currentTime <= opening.to) {
+                                        document.getElementById("my-skip-opening_button").style.display = "flex";
+                                    } else {
+                                        document.getElementById("my-skip-opening_button").style.display = "none";
+                                    }
+
+                                    if (ending !== null && currentTime >= ending.from && currentTime <= ending.to) {
+                                        document.getElementById("my-skip-ending_button").style.display = "flex";
+                                    } else {
+                                        document.getElementById("my-skip-ending_button").style.display = "none";
+                                    }
+                                    localStorage.setItem(uuid, "" + videoRef.currentTime + "/" + videoRef.duration);
+                                }
+                            });
+
+                        };
+
+                        const setQualityLevel = (selectedQualityValue) => {
+                            currentQuality = selectedQualityValue;
+
+                            if (hlsRef) {
+                                let index = -1; // Initialize the index to -1 in case no matching quality is found
+
+                                for (let i = 0; i < hlsRef.levels.length; i++) {
+                                    if (hlsRef.levels[i].height === selectedQualityValue) {
+                                        index = i;
+                                        break; // Exit the loop as soon as a matching quality is found
+                                    }
+                                }
+
+                                if (index !== -1) {
+                                    hlsRef.nextLevel = index; // Disable preloading
+                                }
+                            }
+                        };
+
+                        initializePlayer();
+                    }
+
+                    if (isIOS) {
+                        videoRef.src = source;
+
+                        // const controls = ['play-large', 'play', 'progress', 'current-time', 'mute', 'settings', 'fullscreen'];
+                        playerRef = new Plyr(videoRef, {
+                            controls: controls,
+                            keyboard: {
+                                focused: false,
+                                global: true,
+                            },
+                            i18n: localization,
+                            iconUrl: "/plyrSVG.xml",
+                            tooltips: {
+                                controls: tooltips,
+                                seek: true
+                            },
+                            displayDuration:true,
+                            invertTime:false,
+                            ratio: '1:1',
+                            volume: 0.5,
+                            fullscreen: {
+                                enabled: true,
+                                fallback: true,
+                                iosNative: true,
+                                container: null
+                            }
+                        });
+
+                        videoRef.addEventListener('timeupdate', () => {
+                            if (videoRef !== null) {
+                                localStorage.setItem(uuid, "" + videoRef.currentTime + "/" + videoRef.duration);
+                            }
+                        });
+
+
+                        function canplayHandler() {
+                            const storedData = localStorage.getItem(uuid);
+                            let timeFromStorage;
+
+                            if (storedData) {
+                                const dataValues = storedData.split('/');
+                                if (dataValues.length === 2) {
+                                    timeFromStorage = parseFloat(dataValues[0]);
+                                }
+                            }
+
+                            if (timeFromStorage != null) {
+                                playerRef.currentTime = parseInt(timeFromStorage);
+                            }
+                            // Remove the event listener after it's triggered
+                            videoRef.removeEventListener('canplay', canplayHandler);
+                        }
+
+                        videoRef.addEventListener('canplay', canplayHandler);
+                    }
+
+
+
+                    function sendRequest() {
+                        if (!isIOS) {
+                            if (playerRef.playing === true) {
+                                var xhr = new XMLHttpRequest();
+                                xhr.open('POST', 'https://api.unimay.media/v1/player/session', true);
+                                xhr.setRequestHeader('Content-Type', 'application/json');
+                                xhr.onreadystatechange = function () {
+                                    if (xhr.readyState === 4) {
+                                        if (xhr.status === 204 || xhr.status === 200) {
+                                        } else {
+                                            console.error('Error sending the request', xhr.statusText);
+                                        }
+                                    }
+                                };
+                                var data = {
+                                    uuid: userUuid,
+                                    code: "suzume-locking-up-the-doors",
+                                    quality: currentQuality,
+                                };
+                                xhr.send(JSON.stringify(data));
+                            }
+                        } else {
+                            var xhr = new XMLHttpRequest();
+                            xhr.open('POST', 'https://api.unimay.media/v1/player/session', true);
+                            xhr.setRequestHeader('Content-Type', 'application/json');
+                            xhr.onreadystatechange = function () {
+                                if (xhr.readyState === 4) {
+                                    if (xhr.status === 204 || xhr.status === 200) {
+                                    } else {
+                                        console.error('Error sending the request', xhr.statusText);
+                                    }
+                                }
+                            };
+                            var data = {
+                                uuid: userUuid,
+                                code: "suzume-locking-up-the-doors",
+                                quality: "unknown",
+                            };
+                            xhr.send(JSON.stringify(data));
+                        }
+                    }
+
+                    setInterval(sendRequest, 60000);
+
+
+
+
+                });
+
+            </script>
+
+
+</body>
+</html>

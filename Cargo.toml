@@ -2,10 +2,13 @@
 name = "anitube-tui"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "Термінальний клієнт для перегляду anitube.in.ua (Linux, Windows)"
 
 [dependencies]
+aes = "0.9"
+base64 = "0.22"
+ctr = "0.10"
 open = "5"
 ratatui = "0.30"
 scraper = "0.29"

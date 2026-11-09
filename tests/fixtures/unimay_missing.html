@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+    <script src="https://cdn.plyr.io/3.7.8/plyr.js"></script>
+    <link rel="stylesheet" href="https://cdn.plyr.io/3.7.8/plyr.css" />
+    <script src="https://kit.fontawesome.com/0d2149de46.js" crossorigin="anonymous"></script>
+    <style>@font-face {
+    font-family: 'Local-Century Gothic';
+    src: url('/Century Gothic.ttf') format('truetype');
+    /* Add additional src declarations for different file formats if necessary */
+}
+html {
+    font-family: "Local-Century Gothic";
+}
+
+.video-js .vjs-control-bar {
+    background-color: black;
+}
+
+.video-js .vjs-slider {
+    background-color: rgb(169 129 129 / 50%);
+}
+
+.vjs-progress-holder .vjs-load-progress, .video-js .vjs-progress-holder .vjs-load-progress div {
+    background-color: #7d2423;
+}
+
+.video-js .vjs-tech:focus {
+    outline: none;
+}
+
+.video-js .vjs-play-control:focus {
+    outline: none;
+}
+
+.video-js .vjs-big-play-button {
+    background-color: red;
+    width: 1.63332em;
+    border-color: red;
+    border-radius: 100%;
+    margin-left: -0.81666em;
+    transition: 0.2s;
+}
+
+.video-js .vjs-big-play-button:hover {
+    scale: 1.1;
+    transition: scale 0.3s;
+}
+
+.video-js:hover .vjs-big-play-button,
+.video-js:hover .vjs-menu-button .vjs-menu-content {
+    background-color: #f50000; /* Replace with your desired color and alpha value */
+    border-color: #f50000;
+}
+
+.video-js.vjs-fluid:not(.vjs-audio-only-mode) {
+    border-bottom-right-radius: 5px;
+    border-bottom-left-radius: 5px;
+    overflow: hidden;
+}
+
+.vjs-poster img {
+    height: auto;
+    width: 100%;
+}
+
+.video-js {
+    margin-bottom: 20px;
+}
+
+.radio-buttons {
+    display: flex;
+    gap: 20px;
+    margin-top: 10px;
+}
+
+.radio-buttons label {
+    cursor: pointer;
+}
+
+.radio-buttons input[type='radio'] {
+    margin-right: 5px;
+}
+
+:root {
+    --plyr-color-main: #91b6c9; /* Replace with your desired color value */
+    --plyr-menu-background: #0f0e0e;
+    --plyr-menu-back-border-shadow-color: #404d4f;
+    --plyr-badge-background: #404d4f;
+    --plyr-menu-item-arrow-color: #404d4f;
+    --plyr-menu-color: white;
+    --plyr-tooltip-color: white;
+    --plyr-tooltip-background: #151515;
+    /*--plyr-range-fill-background:green;*/
+
+}
+
+video.plyr-react {
+    width: 100%;
+    height: 100%;
+    object-fit: fill; /* This property makes the video fill the container */
+}
+.plyr__menu__container .plyr__control--back:after {
+    border-right-color: #ffffff;
+}
+.plyr__menu__container .plyr__control--forward:after {
+    border-left-color: #ffffff;
+}
+.plyr__menu__container .plyr__control--back::before {
+    background: #5b6d73;
+}
+.plyr__menu__container .plyr__control[role=menuitemradio]:after {
+    background: black;
+}
+
+.plyr__poster {
+    display: none;
+}
+
+
+.my__time__marker {
+    background: rgb(0, 166, 255);
+    background: linear-gradient(97deg, rgb(0, 128, 255) 0%, rgb(95, 185, 190) 100%);
+    font-size: 14px;
+    font-weight: bold;
+    display: none;
+    align-items: center;
+    position: absolute;
+    bottom: 92px;
+    right: 3%;
+    color: white;
+    padding: 10px 20px;
+    /*border-style: solid;*/
+    /*border-width: 0px;*/
+    /*border-bottom-width: 2px;*/
+    /*border-left-width: 2px;*/
+    /*border-color: #c90505;*/
+    /*border-left-color: #b70404;*/
+    border-radius: 10px;
+    user-select: none;
+    cursor: pointer;
+    z-index: 4;
+    filter: drop-shadow(0 0 0.75rem rgba(0, 0, 0, 0.42));
+}
+
+.plyr--video .plyr__controls {
+    z-index: 5;
+}
+
+.marker-text {
+    font-size: 14px;
+}
+
+.fullscreen .my__time__marker {
+    position: fixed;
+    bottom: 20px; /* Adjust this value as needed */
+    right: 20px; /* Adjust this value as needed */
+    z-index: 999;
+}
+
+.plyr--video {
+    max-height: 100%;
+}
+
+.plyr__progress {
+    position: absolute;
+    width: calc(100% - 40px);
+    bottom: 52px;
+    left: 20px;
+}
+
+.my-forward-btn:hover {
+    background: #ee00ff;
+}
+
+@media screen and (max-width: 700px){
+    .plyr__progress {
+        bottom: 47px;
+        left: 20px;
+    }
+}
+</style>
+</head>
+<style>
+    body {
+        background-color: #151515;
+        margin: 0; /* Remove default margin to avoid scrolling */
+    }
+    .container {
+        display: flex;
+        justify-content: center;
+        flex-direction: column;
+        height: 100vh;
+    }
+    .content {
+        flex: 1; /* Grow to fill available space */
+    }
+    .forbidden_container {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background-color: #0f0e0e;
+        color: white;
+        font-family: Arial;
+    }
+
+    .link {
+        text-decoration: none;
+        color: #708090;
+    }
+
+    h6 {
+        margin-top: 0;
+        color: #b2b2b2;
+        user-select: none;
+    }
+
+    h1 {
+        user-select: none;
+    }
+
+    @media (max-width: 700px){
+        h1 {
+          font-size: 15px;
+        }
+
+        h6 {
+            font-size: 9px;
+        }
+    }
+
+
+</style>
+<body class="container">
+            <div class="forbidden_container">
+                    <h1>Файл не знайдено</h1>
+            </div>
+</body>
+</html>

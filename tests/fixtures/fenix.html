@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <!-- viewport-fit=cover: without it Android keeps the fullscreen window
+         clear of a display cutout instead of laying out underneath it, and
+         says nothing about it — the safe-area insets stay 0 while the window
+         itself comes back narrower than the screen. The picture is then
+         centred in a window that is off-centre on the screen, which reads as
+         a frame that has slipped sideways. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Fenix Player</title>
+    <link rel="icon" type="image/svg+xml" href="/player/favicon.svg">
+    <!-- Server boot (/embed, /vod) replaces the next line with a preconnect
+         to the CDN origin and the inlined playlist JSON. Served statically,
+         it stays a harmless comment and the player falls back to the API. -->
+    <link rel="preconnect" href="https://media.fenixplay.xyz" crossorigin>
+    <script>window.FENIX_MEDIA_ACCESS={"origin":"https://media.fenixplay.xyz","token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbmltZS9rcmlzbG8tdGFuay9lcDAwMS8iLCJyb2xlIjoibWVkaWEiLCJtZWRpYV9wYXRoX3ByZWZpeCI6ImFuaW1lL2tyaXNsby10YW5rL2VwMDAxLyIsImV4cCI6MTc5NDMzNTQ1MX0.8pXwILxhPRRdgWgPDcy7WsdulnwKPQItzCbi_35mOkM","url_prefix":"","cache":{"origins":["https://media-vie.fenixplay.xyz","https://media-nue.fenixplay.xyz","https://media-ams.fenixplay.xyz","https://media-a1.fenixplay.xyz","https://media-aws.fenixplay.xyz"],"fallback":"https://fenixmedia-backup.b-cdn.net","mode":"cache-first","retry_base":"https://media.fenixplay.xyz/cache-retry/","node_ids":{"https://media-vie.fenixplay.xyz":"vie","https://media-nue.fenixplay.xyz":"nue","https://media-ams.fenixplay.xyz":"ams","https://media-a1.fenixplay.xyz":"a1ams","https://media-aws.fenixplay.xyz":"awssto"},"telemetry_url":"/api/media-traffic","edge_origin":"https://cf-media.fenixplay.xyz","fallback_chain_version":1,"fallback_stage_param":"delivery_stage"}};</script>
+    <script>window.FENIX_EMBED_SITE="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiZW1iZWRfc2l0ZSIsImhvc3QiOiJhbml0dWJlLmluLnVhIiwic2lkIjoiOGwtQlVMcHRrYlF1QVJyTyIsImV4cCI6MTc5NDMzNTQ1MX0.YZBNGX_qF25YmgDEI7cnDuKgU0oNYHn0mVR9kCrZWpU";</script>
+    <script>window.FENIX_VAST_TAG = "https://franecki.net/assets/vendor/6e82510ccb8508305dd95a928f78786c.xml?v=3.0&external_subid=(host)";window.FENIX_VAST_WATERFALL_TAG = "";window.FENIX_VAST_FOLLOWUP_TAG = "https://r55.adstag0102.xyz/code/video-steam/?id=167&vast=3&channel1=[DOMAIN]";window.FENIX_VAST_FOLLOWUP_FALLBACK_TO_PRIMARY = true;window.FENIX_VAST_BACKUP_TAG = "";window.FENIX_VAST_FALLBACK_TAG = "";window.FENIX_VAST_PROMO_EVERY_HOURS = 0;window.FENIX_VAST_BLOCKED_MEDIA = ["wishgofox.com/content/62196/3537641"];window.FENIX_VAST_COUNT = 2;window.FENIX_VAST_MIDROLL_MIN_MINUTES = 60;window.FENIX_VAST_ALLOW_SKIP = false;window.FENIX_ADBLOCK_MODE = "notice";window.FENIX_ADBLOCK_COOLDOWN_HOURS = 24;</script>
+    <script>
+window.FENIX_PLAYLIST = {"anime_id": "0e33ad09-8200-49b7-a669-a89509ba3b2c", "slug": "krislo-tank", "title_ua": "Крісло-танк", "title_orig": "TANK CHAIR: Sensha Isu", "poster_url": "https://cdn.anihub.in.ua/file/media-bucket-anihub/media/anime/posters/28598/tank-krislo-krislo-tank-medium_640-a4b6cee87e0540b58013c34298542967.webp", "embed_url": "https://fenixplay.xyz/embed/eyJ0IjoiZW1iZWQiLCJzIjoia3Jpc2xvLXRhbmsifQ.orLCQmTb72kPMv4pEwUlXS3ZSndzvu1YNI0xFGslwF4", "type": "tv", "default_edition": "tv", "episodes": [{"id": "ce0ede5b-0f4f-4189-85fc-19ae83217522", "number": 1, "edition": "tv", "edition_label": "TV-версія", "title": null, "thumbnail_url": "https://media.fenixplay.xyz/anime/krislo-tank/ep001/releases/e2711decf6144d1a85a5d70d04d00474/video/versions/4086a1c1a5c6425bb36d0b14c93128da/thumb.jpg?v=744639a4-58dc-42f2-ae7e-6dfe683e47a0"}], "mini_episodes": [], "playback": {"version": 1, "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJmZW5peC1wbGF5YmFjayIsImF1ZCI6ImZlbml4LXBsYXllciIsImsiOiJpbmRleCIsInMiOiJrcmlzbG8tdGFuayIsImEiOiIwZTMzYWQwOS04MjAwLTQ5YjctYTY2OS1hODk1MDliYTNiMmMiLCJjdHgiOiI0ZDVhMTllNTdjZTJmZjVkZDBhNDdmYTQ0N2Y1NzAxNWRjYzFjYjIxMzBjMWY3ZDdlZDgxNTdhMGQ0Yzk4MGU5IiwiaWF0IjoxNzk0MjQ5MDUxLCJleHAiOjE3OTQyNzA2NTEsImUiOjEsInYiOiJ0diIsImwiOiJcdTA0MWVcdTA0NDBcdTA0MzhcdTA0MzNcdTA0NTZcdTA0M2RcdTA0MzBcdTA0M2IifQ.BwrHtyrf6N5vNwZdwuAMftUoR3seXOdJ-AIrVKUByao"}};
+(function (playlist) {
+    var episodes = (Array.isArray(playlist.episodes) ? playlist.episodes : [])
+        .concat(Array.isArray(playlist.mini_episodes) ? playlist.mini_episodes : []);
+    var params = new URLSearchParams(window.location.search);
+    var isVod = window.location.pathname.indexOf("/vod/") === 0
+        || (params.get("mode") || "").toLowerCase() === "vod";
+    var requestedText = (params.get("ep") || "").trim();
+    var requested = /^\d+$/.test(requestedText) ? Number(requestedText) : null;
+    var requestedEdition = (params.get("edition") || playlist.default_edition || "tv").toLowerCase();
+    var editionOf = function (item) { return String((item && item.edition) || "tv").toLowerCase(); };
+    if (!Number.isSafeInteger(requested) || requested < 1) requested = null;
+
+    var episode = null;
+    if (isVod) {
+        episode = episodes[0] || null;
+    } else if (requested !== null) {
+        // An unavailable explicit episode must not briefly show a different
+        // episode.  The generic anime poster is still safe in that case.
+        episode = episodes.find(function (item) {
+            return item.number === requested && editionOf(item) === requestedEdition;
+        }) || null;
+    } else {
+        try {
+            var saved = JSON.parse(localStorage.getItem("fenix_pos:" + playlist.anime_id));
+            if (saved && (typeof saved.last === "string" || Number.isSafeInteger(saved.last))) {
+                var savedKey = Number.isSafeInteger(saved.last)
+                    ? requestedEdition + ":" + saved.last : saved.last;
+                episode = episodes.find(function (item) {
+                    return editionOf(item) + ":" + item.number === savedKey;
+                }) || null;
+            }
+        } catch (error) { /* localStorage may be unavailable in private embeds */ }
+        episode = episode || episodes.find(function (item) {
+            return editionOf(item) === requestedEdition;
+        }) || episodes[0] || null;
+    }
+
+    var poster = (episode && episode.thumbnail_url) || playlist.poster_url || null;
+    if (!poster) return;
+    window.FENIX_BOOT_POSTER = poster;
+    var preload = new Image();
+    preload.decoding = "async";
+    preload.fetchPriority = "high";
+    preload.src = poster;
+    window.FENIX_BOOT_POSTER_PRELOAD = preload;
+})(window.FENIX_PLAYLIST);
+</script>
+    <link rel="stylesheet" href="/player/style.css?v=5.36-subtitle-inset">
+    <link rel="stylesheet" href="/player/fonts/dialogue-fonts.css?v=1.0">
+</head>
+<body>
+    <div id="fenix-player" class="fenix-root">
+        <!-- Top bar -->
+        <div class="fenix-topbar">
+            <span class="fenix-title" id="fenix-title"></span>
+            <div class="fenix-topbar-right">
+                <!-- Episode edition selector (TV / rare in-title mini series). Hidden
+                     automatically when the title has only one edition. -->
+                <button id="fenix-btn-edition" class="fenix-topbar-btn hidden">
+                    <span id="fenix-edition-label">TV-версія</span>
+                    <svg viewBox="0 0 24 24" width="12" height="12"><path d="M7 10l5 5 5-5z" fill="currentColor"/></svg>
+                </button>
+                <!-- Dubbing selector -->
+                <button id="fenix-btn-track" class="fenix-topbar-btn">
+                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm-1 14h2v-2h-2v2zm0-4h2V7h-2v6z" fill="currentColor" opacity=".01"/><path d="M9 3v2c-2.8 1-4.5 3.8-4.5 7s1.7 6 4.5 7v2C5.1 19.9 2.5 16.3 2.5 12S5.1 4.1 9 3zm6 0c3.9 1.1 6.5 4.7 6.5 9s-2.6 7.9-6.5 9v-2c2.8-1 4.5-3.8 4.5-7s-1.7-6-4.5-7V3zm-3 5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z" fill="currentColor"/></svg>
+                    <span id="fenix-track-label">Озвучка</span>
+                    <svg viewBox="0 0 24 24" width="12" height="12"><path d="M7 10l5 5 5-5z" fill="currentColor"/></svg>
+                </button>
+                <!-- Episode selector -->
+                <button id="fenix-btn-episode" class="fenix-topbar-btn">
+                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z" fill="currentColor"/></svg>
+                    <span id="fenix-ep-label">Серія 1</span>
+                    <svg viewBox="0 0 24 24" width="12" height="12"><path d="M7 10l5 5 5-5z" fill="currentColor"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div id="fenix-edition-popup" class="fenix-popup fenix-popup-topright hidden">
+            <div class="fenix-popup-header">Версія</div>
+            <div id="fenix-edition-list" class="fenix-settings-list"></div>
+        </div>
+
+        <!-- Episode popup -->
+        <div id="fenix-ep-popup" class="fenix-popup fenix-popup-topright hidden">
+            <div class="fenix-popup-header">Серії</div>
+            <div id="fenix-ep-list" class="fenix-settings-list"></div>
+        </div>
+
+        <!-- Track popup -->
+        <div id="fenix-track-popup" class="fenix-popup fenix-popup-topright hidden">
+            <div id="fenix-track-popup-header" class="fenix-popup-header">Озвучка</div>
+            <div id="fenix-track-list" class="fenix-settings-list"></div>
+        </div>
+
+        <!-- Video -->
+        <div class="fenix-video-wrap">
+            <!-- Optional ambient backdrop: a tiny, blurred copy of the current
+                 frame fills letterbox/pillarbox space without a second stream. -->
+            <canvas id="fenix-ambient" class="fenix-ambient" aria-hidden="true"></canvas>
+            <video id="fenix-video" playsinline webkit-playsinline preload="metadata" crossorigin="anonymous"></video>
+
+            <!-- Entry thumbnail. The element's own `poster` only survives until
+                 a frame is decoded, and the episode's opening frame is usually
+                 black. This layer carries the same image over the video surface
+                 and stays until the viewer actually asks for the picture. -->
+            <div id="fenix-poster" class="fenix-poster hidden" aria-hidden="true"></div>
+            <script>
+                // The boot response starts this image in <head>, before the
+                // player libraries. Paint it as soon as its layer exists so a
+                // cold iframe open never exposes the black video surface while
+                // hls.js and the rest of the player are still evaluating.
+                (function () {
+                    var poster = window.FENIX_BOOT_POSTER;
+                    var layer = document.getElementById("fenix-poster");
+                    if (!poster || !layer) return;
+                    layer.style.backgroundImage =
+                        'url("' + String(poster).replace(/"/g, "%22") + '")';
+                    layer.classList.remove("hidden");
+                })();
+            </script>
+
+            <!-- Previous / next episode controls, visible only in fullscreen -->
+            <div class="fenix-episode-nav" aria-label="Перемикання серій">
+                <button id="fenix-episode-prev" class="fenix-episode-nav-btn fenix-episode-prev"
+                        type="button" title="Попередня серія" aria-label="Попередня серія" disabled>
+                    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true">
+                        <path d="M15 5 8 12l7 7" fill="none" stroke="currentColor"
+                              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </button>
+                <button id="fenix-episode-next" class="fenix-episode-nav-btn fenix-episode-next"
+                        type="button" title="Наступна серія" aria-label="Наступна серія" disabled>
+                    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true">
+                        <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor"
+                              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Big play overlay -->
+            <div id="fenix-play-overlay" class="fenix-play-overlay">
+                <svg viewBox="0 0 80 80" width="80" height="80">
+                    <circle cx="40" cy="40" r="38" fill="rgba(0,0,0,.5)" stroke="rgba(255,255,255,.15)" stroke-width="2"/>
+                    <polygon points="32,23 32,57 58,40" fill="#fff"/>
+                </svg>
+            </div>
+
+            <!-- Skip intro / ending buttons -->
+            <button id="fenix-skip-intro" class="fenix-skip-btn hidden">Пропустити OP ▶</button>
+            <button id="fenix-skip-ending" class="fenix-skip-btn fenix-skip-ending hidden">Пропустити ED ▶</button>
+
+            <!-- Quick "next episode" (instead of Skip ED when no post-credit scene) -->
+            <button id="fenix-next-btn" class="fenix-skip-btn fenix-next-btn hidden">Наступна серія ▶</button>
+
+            <!-- Autonext countdown card (after episode ends) -->
+            <div id="fenix-autonext" class="fenix-autonext hidden">
+                <div class="fenix-autonext-card">
+                    <div class="fenix-autonext-label">Наступна серія через <span id="fenix-autonext-count">5</span></div>
+                    <div class="fenix-autonext-title" id="fenix-autonext-title"></div>
+                    <div class="fenix-autonext-actions">
+                        <button id="fenix-autonext-play" class="fenix-autonext-primary">▶ Дивитись зараз</button>
+                        <button id="fenix-autonext-cancel" class="fenix-autonext-secondary">Скасувати</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Double-tap seek indicators -->
+            <div id="fenix-seek-left" class="fenix-seek-ind fenix-seek-left hidden"><span>« −10 с</span></div>
+            <div id="fenix-seek-right" class="fenix-seek-ind fenix-seek-right hidden"><span>+10 с »</span></div>
+
+            <!-- Resume toast -->
+            <div id="fenix-toast" class="fenix-toast hidden">
+                <span id="fenix-toast-text"></span>
+                <button id="fenix-toast-action" class="fenix-toast-action hidden"></button>
+            </div>
+
+            <!-- Loading spinner -->
+            <div id="fenix-loader" class="fenix-loader hidden">
+                <div class="fenix-spinner"></div>
+            </div>
+
+            <!-- VAST pre-roll layer (covers the content video while an ad runs) -->
+            <div id="fenix-ad" class="fenix-ad hidden">
+                <video id="fenix-ad-video" class="fenix-ad-video" playsinline webkit-playsinline></video>
+                <div class="fenix-ad-topbar" aria-live="off">
+                    <span class="fenix-ad-badge" id="fenix-ad-count">Реклама 1 з 1</span>
+                    <span class="fenix-ad-time" id="fenix-ad-time">До завершення: --:--</span>
+                </div>
+                <button id="fenix-ad-mute" class="fenix-ad-mute" aria-label="Вимкнути звук">
+                    <svg viewBox="0 0 24 24" width="20" height="20">
+                        <path d="M3 9v6h4l5 5V4L7 9H3z" fill="#fff"/>
+                        <path class="fenix-ad-wave" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" fill="#fff"/>
+                        <path class="fenix-ad-cross" d="M3 3l18 18" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none"/>
+                    </svg>
+                    <span id="fenix-ad-mute-label">Вимкнути звук</span>
+                </button>
+                <button id="fenix-ad-skip" class="fenix-ad-skip hidden"></button>
+                <div class="fenix-ad-progress"><div id="fenix-ad-progress-fill"></div></div>
+            </div>
+
+            <!-- Shown when an ad blocker is detected instead of an ad.
+                 Named "gate", never "adblock": annoyance filter lists hide any
+                 id or class containing that word, which turned this card into
+                 an invisible modal — the controls hidden behind it, the
+                 episode waiting on buttons nobody could see. The name only
+                 makes that rarer; player.js checks the card actually rendered
+                 before handing it the screen. -->
+            <div id="fenix-gate" class="fenix-gate hidden" role="dialog" aria-modal="true"
+                 aria-labelledby="fenix-gate-title">
+                <div class="fenix-gate-card">
+                    <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true">
+                        <path d="M12 2 4 5.5v6c0 5 3.4 9.4 8 10.5 4.6-1.1 8-5.5 8-10.5v-6L12 2z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                        <path d="M12 8v5M12 16h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                    <div class="fenix-gate-title" id="fenix-gate-title">Схоже, у вас увімкнено блокувальник реклами</div>
+                    <div class="fenix-gate-text">
+                        <span class="fenix-gate-long">Саме вона оплачує сервери та озвучення — без неї плеєр не існує.
+                        Вимкніть блокувальник для нашого домену й оновіть сторінку: це займе десять секунд.</span>
+                        <span class="fenix-gate-short">Саме вона оплачує роботу плеєра. Вимкніть блокувальник для нашого домену й оновіть сторінку.</span>
+                    </div>
+                    <div class="fenix-gate-actions">
+                        <button id="fenix-gate-reload" class="fenix-gate-primary">Я вимкнув — оновити</button>
+                        <button id="fenix-gate-continue" class="fenix-gate-secondary hidden">Продовжити перегляд</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Shown while the picture is on a TV instead of here. The
+                 bottom bar stays live and drives the receiver, so this only
+                 has to say where the video went and offer the way back. -->
+            <div id="fenix-remote" class="fenix-remote hidden" aria-live="polite">
+                <div class="fenix-remote-card">
+                    <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true">
+                        <path d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11z" fill="currentColor"/>
+                        <path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" fill="currentColor"/>
+                    </svg>
+                    <div class="fenix-remote-title" id="fenix-remote-title">Відтворюється на телевізорі</div>
+                    <div class="fenix-remote-sub" id="fenix-remote-sub"></div>
+                    <button id="fenix-remote-stop" class="fenix-remote-stop" type="button">
+                        Зупинити трансляцію
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Bottom controls -->
+        <div class="fenix-bottombar">
+            <!-- Progress row (full width) -->
+            <div class="fenix-progress-wrap" id="fenix-progress-wrap">
+                <div class="fenix-progress-bar" id="fenix-progress-bar">
+                    <div class="fenix-progress-buffered" id="fenix-buffered"></div>
+                    <div class="fenix-progress-played" id="fenix-played"></div>
+                </div>
+                <div class="fenix-progress-thumb" id="fenix-progress-thumb"></div>
+                <div class="fenix-time-tooltip" id="fenix-time-tooltip">0:00</div>
+                <!-- Sprite seek preview (shown when sprite.jpg exists for the episode) -->
+                <div class="fenix-preview" id="fenix-preview">
+                    <div class="fenix-preview-img" id="fenix-preview-img"></div>
+                    <div class="fenix-preview-time" id="fenix-preview-time">0:00</div>
+                </div>
+            </div>
+            <!-- Controls row -->
+            <div class="fenix-controls-row">
+                <button id="fenix-btn-play" class="fenix-btn" title="Play/Pause">
+                    <svg id="fenix-icon-play" viewBox="0 0 24 24" width="24" height="24"><polygon points="6,3 20,12 6,21" fill="#fff"/></svg>
+                    <svg id="fenix-icon-pause" viewBox="0 0 24 24" width="24" height="24" class="hidden"><rect x="5" y="3" width="5" height="18" rx="1" fill="#fff"/><rect x="14" y="3" width="5" height="18" rx="1" fill="#fff"/></svg>
+                </button>
+                <span class="fenix-time" id="fenix-time">0:00 / 0:00</span>
+                <div class="fenix-spacer"></div>
+                <!-- Volume -->
+                <div class="fenix-volume-wrap">
+                    <button id="fenix-btn-mute" class="fenix-btn" title="Звук">
+                        <svg id="fenix-icon-vol" viewBox="0 0 24 24" width="22" height="22">
+                            <path d="M3 9v6h4l5 5V4L7 9H3z" fill="#fff"/>
+                            <path id="fenix-vol-wave" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" fill="#fff"/>
+                        </svg>
+                    </button>
+                    <div class="fenix-volume-inline" id="fenix-volume-popup">
+                        <input id="fenix-volume" type="range" min="0" max="1" step="0.01" value="1" class="fenix-volume-slider">
+                        <span id="fenix-volume-value" class="fenix-volume-value">100%</span>
+                    </div>
+                </div>
+                <!-- Speed -->
+                <div class="fenix-speed-wrap">
+                    <button id="fenix-btn-speed" class="fenix-btn fenix-speed-btn" title="Швидкість"
+                            aria-controls="fenix-speed-popup" aria-expanded="false">
+                        <span id="fenix-speed-value">1×</span>
+                    </button>
+                </div>
+                <!-- Soft subtitles: opens the dedicated CC menu -->
+                <button id="fenix-btn-subtitles" class="fenix-btn fenix-subtitles-btn hidden" title="Субтитри">
+                    <svg viewBox="0 0 28 24" width="26" height="22" aria-hidden="true">
+                        <rect x="1.5" y="3" width="25" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+                        <path d="M12 10.2a3 3 0 1 0 0 3.6M22 10.2a3 3 0 1 0 0 3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    </svg>
+                </button>
+                <!-- Send to TV. Both stay hidden until the browser reports a
+                     target actually exists: an AirPlay button on a machine
+                     with nothing to AirPlay to, or a Cast button that opens
+                     an empty picker, reads as a broken feature. -->
+                <button id="fenix-btn-cast" class="fenix-btn fenix-cast-btn hidden"
+                        type="button" title="Транслювати на ТВ" aria-label="Транслювати на ТВ">
+                    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                        <path d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11z" fill="currentColor"/>
+                        <path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" fill="currentColor"/>
+                    </svg>
+                </button>
+                <button id="fenix-btn-airplay" class="fenix-btn fenix-airplay-btn hidden"
+                        type="button" title="AirPlay" aria-label="Транслювати через AirPlay">
+                    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                        <path d="M21 3H3c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h4v-2H3V5h18v11h-4v2h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" fill="currentColor"/>
+                        <path d="M12 14l5 7H7l5-7z" fill="currentColor"/>
+                    </svg>
+                </button>
+                <!-- Settings gear -->
+                <button id="fenix-btn-settings" class="fenix-btn fenix-settings-btn" title="Налаштування">
+                    <span id="fenix-quality-badge" class="fenix-quality-badge"
+                          aria-live="polite" aria-atomic="true"></span>
+                    <svg viewBox="0 0 24 24" width="22" height="22">
+                        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z" fill="#fff"/>
+                    </svg>
+                </button>
+                <!-- Picture-in-picture. Hidden where the browser has no
+                     page-driven PiP (Firefox) or the embedding site's
+                     Permissions-Policy forbids it. -->
+                <button id="fenix-btn-pip" class="fenix-btn fenix-pip-btn hidden"
+                        type="button" title="Картинка в картинці" aria-label="Картинка в картинці">
+                    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                        <path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z" fill="currentColor"/>
+                    </svg>
+                </button>
+                <!-- Fullscreen -->
+                <button id="fenix-btn-fullscreen" class="fenix-btn" title="Повноекранний">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 4h-4v2h6v-6h-2v4z" fill="#fff"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Settings popup -->
+        <div id="fenix-settings-popup" class="fenix-settings-popup hidden">
+            <div id="fenix-settings-main" class="fenix-settings-page">
+                <button class="fenix-settings-nav" type="button"
+                        data-settings-target="quality" data-settings-title="Якість">
+                    <span class="fenix-settings-nav-label">Якість</span>
+                    <span class="fenix-settings-nav-meta">
+                        <span id="fenix-quality-summary" class="fenix-settings-nav-value">Авто</span>
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                            <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor"
+                                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                </button>
+                <button class="fenix-settings-nav" type="button"
+                        data-settings-target="autoskip" data-settings-title="Автопропуск">
+                    <span class="fenix-settings-nav-label">Автопропуск</span>
+                    <span class="fenix-settings-nav-meta">
+                        <span id="fenix-autoskip-summary" class="fenix-settings-nav-value">Вимкнено</span>
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                            <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor"
+                                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                </button>
+                <button id="fenix-autonext-section" class="fenix-settings-nav" type="button"
+                        data-settings-target="autonext" data-settings-title="Наступна серія">
+                    <span class="fenix-settings-nav-label">Наступна серія</span>
+                    <span class="fenix-settings-nav-meta">
+                        <span id="fenix-autonext-summary" class="fenix-settings-nav-value">З автозапуском</span>
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                            <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor"
+                                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                </button>
+                <button id="fenix-settings-ambient-toggle" class="fenix-settings-nav"
+                        type="button" aria-pressed="false">
+                    <span class="fenix-settings-nav-label">Фонове підсвічування</span>
+                    <span class="fenix-settings-toggle" aria-hidden="true">
+                        <span></span>
+                    </span>
+                </button>
+            </div>
+
+            <div id="fenix-settings-detail" class="fenix-settings-page hidden">
+                <button id="fenix-settings-back" class="fenix-settings-back" type="button">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                        <path d="m15 5-7 7 7 7" fill="none" stroke="currentColor"
+                              stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span id="fenix-settings-detail-title"></span>
+                </button>
+                <div class="fenix-settings-divider"></div>
+                <div class="fenix-settings-section hidden" data-settings-panel="quality">
+                    <div id="fenix-quality-list" class="fenix-settings-list"></div>
+                </div>
+                <div class="fenix-settings-section hidden" data-settings-panel="autoskip">
+                    <div id="fenix-autoskip-list" class="fenix-settings-list"></div>
+                </div>
+                <div class="fenix-settings-section hidden" data-settings-panel="autonext">
+                    <div id="fenix-autonext-list" class="fenix-settings-list"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Speed popup -->
+        <div id="fenix-speed-popup" class="fenix-speed-popup fenix-speed-panel hidden"
+             role="group" aria-labelledby="fenix-speed-label">
+            <label id="fenix-speed-label" class="fenix-speed-title" for="fenix-speed-slider">Швидкість</label>
+            <!-- Step dots and the value scale are filled in by player.js. -->
+            <div class="fenix-speed-track">
+                <span id="fenix-speed-ticks" class="fenix-speed-ticks" aria-hidden="true"></span>
+                <input id="fenix-speed-slider" class="fenix-speed-slider" type="range"
+                       min="0.25" max="2" step="0.25" value="1" aria-valuetext="1×">
+            </div>
+            <div id="fenix-speed-scale" class="fenix-speed-scale" aria-hidden="true"></div>
+        </div>
+
+        <!-- Dedicated soft-subtitle popup, anchored to the CC button -->
+        <div id="fenix-subtitles-popup" class="fenix-speed-popup fenix-subtitles-popup hidden">
+            <div class="fenix-settings-section">
+                <div class="fenix-settings-label">Субтитри</div>
+                <div id="fenix-subtitles-list" class="fenix-settings-list"></div>
+            </div>
+        </div>
+
+        <!-- Player support, opened with the browser's context-menu gesture. -->
+        <div id="fenix-support-menu" class="fenix-support-menu hidden"
+             role="menu" aria-label="Зв’язок із підтримкою плеєра">
+            <a id="fenix-support-email" class="fenix-support-email" href="/cdn-cgi/l/email-protection#1a7c7f747362777f7e696f6a5a6a68756e757434777f25696f78707f796e275c7f7473623f282a4a767b637f68" target="_blank" rel="noopener" role="menuitem">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <path d="M3 5h18v14H3V5Zm2 2v.4l7 5.2 7-5.2V7H5Zm14 10V9.9l-7 5.2-7-5.2V17h14Z"
+                          fill="currentColor"/>
+                </svg>
+                <span>
+                    <span class="fenix-support-email-address"><span class="__cf_email__" data-cfemail="4d2b282324352028293e383d0d3d3f22392223632028">[email&#160;protected]</span></span>
+                </span>
+            </a>
+        </div>
+    </div>
+
+    <script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script src="/player/hls.min.js?v=1.6.19"></script>
+    <script src="/player/audio-timeline.js?v=1.0"></script>
+    <script src="/player/media-delivery.js?v=1.8-forward-reserve"></script>
+    <script src="/player/vast.js?v=1.18-provider-sequence"></script>
+    <script src="/player/ending-actions.js?v=1.3"></script>
+    <script src="/player/skip-times.js?v=1.7"></script>
+    <script src="/player/playback-recovery.js?v=1.4-seek"></script>
+    <script src="/player/entitlement.js?v=1.0"></script>
+    <script src="/player/episode-selection.js?v=1.1"></script>
+    <script src="/player/subtitle-layout.js?v=1.11"></script>
+    <script src="/player/subtitle-style.js?v=1.3-bottom-offset"></script>
+    <script src="/player/subtitle-presentation.js?v=1.10"></script>
+    <script src="/player/subtitle-overlay.js?v=1.5"></script>
+    <script src="/player/rotate-fullscreen.js?v=1.2"></script>
+    <script src="/player/cast.js?v=1.7"></script>
+    <script src="/player/picture-in-picture.js?v=1.0"></script>
+    <script src="/player/subtitle-video-clock.js?v=1.2"></script>
+    <script src="/player/playback-presence.js?v=1.0-playing"></script>
+    <script src="/player/player.js?v=6.62-forward-reserve"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"22720bc760c745e881648ca45271335f","r":1,"spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a57ee41b4f417311',t:'MTc5NDI0OTA1MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a57ee41b4f417311',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

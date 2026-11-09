@@ -8,6 +8,8 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+use crate::hosts::Stream;
+
 pub struct Player {
     program: OsString,
     mpv: bool,
@@ -31,13 +33,31 @@ impl Player {
     }
 
     /// Запускає плеєр у фоні. Вивід mpv читається, щоб знати, чим скінчилося відтворення.
-    pub fn spawn(&self, url: &str, title: &str) -> io::Result<Child> {
+    /// Заголовки й субтитри хостингу отримує лише mpv: іншим плеєрам передається тільки посилання.
+    pub fn spawn(&self, stream: &Stream, title: &str) -> io::Result<Child> {
         let mut cmd = Command::new(&self.program);
         if self.mpv {
             cmd.arg(format!("--force-media-title={title}"))
                 .arg("--ytdl=no");
+            for (name, value) in &stream.headers {
+                cmd.arg(match *name {
+                    "Referer" => format!("--referrer={value}"),
+                    "User-Agent" => format!("--user-agent={value}"),
+                    _ => format!("--http-header-fields-append={name}: {value}"),
+                });
+            }
+            for track in &stream.audio {
+                cmd.arg(format!("--audio-file={track}"));
+            }
+            for subtitle in &stream.subtitles {
+                cmd.arg(format!("--sub-file={subtitle}"));
+            }
+            if stream.subtitle_delay_ms != 0 {
+                let seconds = stream.subtitle_delay_ms as f64 / 1000.0;
+                cmd.arg(format!("--sub-delay={seconds}"));
+            }
         }
-        cmd.arg(url)
+        cmd.arg(&stream.url)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

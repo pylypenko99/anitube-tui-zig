@@ -31,7 +31,7 @@ const HELP: &[(&str, &str)] = &[
     ("", "Аніме"),
     ("Tab  ← →", "озвучка ↔ серії"),
     ("Enter", "дивитися серію в mpv"),
-    ("o", "серія в браузері (для FENIX, MOON та інших)"),
+    ("o", "серія в браузері (якщо плеєр не підтримується)"),
     ("Esc", "назад до списку"),
     ("", "Відтворення"),
     ("a", "автопродовження: наступна серія після кінця"),
@@ -182,7 +182,12 @@ fn draw_anime(frame: &mut Frame, area: Rect, app: &mut App) {
                     Span::styled(format!("  {}", group.episodes.len()), DIM),
                 ];
                 if !group.playable() {
-                    spans.push(Span::styled("  браузер", DIM));
+                    let note = if group.dead().is_some() {
+                        "  не працює"
+                    } else {
+                        "  браузер"
+                    };
+                    spans.push(Span::styled(note, DIM));
                 }
                 ListItem::new(Line::from(spans))
             })

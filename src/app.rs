@@ -16,6 +16,7 @@ use ratatui::{
 };
 
 use crate::{
+    hosts::Stream,
     parse::{Card, Details, Episode, Group, Link, ListingPage, NextPage},
     player::{self, Player},
     site::{self, PageRef, Site, Source},
@@ -177,7 +178,7 @@ enum Msg {
     Stream {
         req: u64,
         target: PlayTarget,
-        result: site::Result<String>,
+        result: site::Result<Stream>,
     },
     Progress {
         id: u64,
@@ -562,10 +563,13 @@ impl App {
             return;
         }
         if !group.playable() {
-            let message = format!(
-                "Плеєр {} не дає прямого посилання для mpv — o: відкрити серію в браузері",
-                group.player()
-            );
+            let message = match group.dead() {
+                Some(reason) => format!("Плеєр {} більше не працює: {reason}", group.player()),
+                None => format!(
+                    "Плеєр {} не підтримується — o: відкрити серію в браузері",
+                    group.player()
+                ),
+            };
             self.error(message);
             return;
         }
@@ -595,10 +599,10 @@ impl App {
         });
     }
 
-    fn launch(&mut self, target: PlayTarget, url: &str) {
+    fn launch(&mut self, target: PlayTarget, stream: &Stream) {
         self.stop_playback();
         let title = target.title();
-        match self.player.spawn(url, &title) {
+        match self.player.spawn(stream, &title) {
             Ok(mut child) => {
                 let id = self.next_req();
                 if let Some(stdout) = child.stdout.take() {
@@ -661,7 +665,7 @@ impl App {
                 }
                 self.resolving = None;
                 match result {
-                    Ok(url) => self.launch(target, &url),
+                    Ok(stream) => self.launch(target, &stream),
                     Err(err) => self.error(format!("{}: {err}", target.title())),
                 }
             }

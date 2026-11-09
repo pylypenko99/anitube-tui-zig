@@ -1,12 +1,16 @@
-//! HTTP-запити до anitube.in.ua та плеєра ASHDI.
+//! HTTP-запити до anitube.in.ua; плеєри серій — у модулі `hosts`.
 
 use std::{fmt, time::Duration};
 
 use ureq::Agent;
 
-use crate::parse::{self, BASE, Details, Group, Link, ListingPage, NextPage};
+use crate::{
+    hosts::{self, Host, Stream},
+    parse::{self, Episode, BASE, Details, Group, Link, ListingPage, NextPage},
+};
 
-const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+/// Firefox: деякі хостинги віддають відео лише браузерам.
+pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 
 /// Помилка з поясненням для рядка стану.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,20 +143,25 @@ impl Site {
             ])?
             .body_mut()
             .read_to_string()?;
-        let groups = parse::parse_playlist_response(&body).map_err(Error)?;
+        let mut groups = parse::parse_playlist_response(&body).map_err(Error)?;
+        // UFDUB ховає цілий сезон в одному вбудовуванні — розкриваємо його на серії.
+        for group in &mut groups {
+            if let [episode] = &group.episodes[..]
+                && Host::of(&episode.url) == Some(Host::Ufdub)
+                && let Ok(list) = hosts::ufdub::episodes(&self.agent, &episode.url)
+                && !list.is_empty()
+            {
+                group.episodes = list
+                    .into_iter()
+                    .map(|(title, url)| Episode { title, url })
+                    .collect();
+            }
+        }
         Ok((details, groups))
     }
 
-    /// Пряме HLS-посилання для серії з плеєра ASHDI.
-    pub fn stream(&self, embed_url: &str) -> Result<String> {
-        let html = self
-            .agent
-            .get(embed_url)
-            .header("Referer", format!("{BASE}/"))
-            .call()?
-            .body_mut()
-            .read_to_string()?;
-        parse::parse_ashdi(&html)
-            .ok_or_else(|| Error("плеєр не віддав посилання на відео".to_string()))
+    /// Пряме посилання на серію з її вбудованого плеєра.
+    pub fn stream(&self, embed_url: &str) -> Result<Stream> {
+        hosts::resolve(&self.agent, embed_url)
     }
 }
