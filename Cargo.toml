@@ -1,0 +1,18 @@
+[package]
+name = "anitube-tui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Термінальний клієнт для перегляду anitube.in.ua (Linux, Windows)"
+
+[dependencies]
+open = "5"
+ratatui = "0.30"
+scraper = "0.29"
+serde_json = "1"
+ureq = "3.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
