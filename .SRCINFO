@@ -5,7 +5,7 @@ pkgbase = anitube-tui-git
 	url = https://github.com/pylypenko99/anitube-tui-zig
 	arch = x86_64
 	arch = aarch64
-	license = unknown
+	license = GPL-3.0-or-later
 	makedepends = git
 	makedepends = zig>=0.17.1
 	depends = mpv

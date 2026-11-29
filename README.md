@@ -124,3 +124,8 @@ ANITUBE_PLAYER=vlc anitube-tui  # інший плеєр отримає лише 
 Якщо сайт чи хостинг змінить розмітку, розбір треба оновити в `src/parse.zig` (сайт) або `src/hosts/`
 (плеєри). TUI-бібліотека (сирій режим, буфер клітинок, розбір клавіш) — у `src/tui.zig`; заміна
 ratatui+crossterm з Rust-версії.
+
+## Ліцензія
+
+GNU General Public License v3.0 або пізніша (`GPL-3.0-or-later`). Повний текст — у файлі
+[`LICENSE`](LICENSE).

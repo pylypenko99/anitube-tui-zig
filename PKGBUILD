@@ -8,9 +8,7 @@ pkgrel=1
 pkgdesc="Terminal client for anitube.in.ua written in Zig"
 arch=('x86_64' 'aarch64')
 url="https://github.com/pylypenko99/anitube-tui-zig"
-# У проєкті ще немає файла ліцензії. Після додавання LICENSE замініть
-# 'unknown' на відповідний SPDX-ідентифікатор.
-license=('unknown')
+license=('GPL-3.0-or-later')
 depends=('mpv' 'xdg-utils')
 makedepends=('git' 'zig>=0.17.1')
 optdepends=(
