@@ -1,0 +1,7 @@
+.{
+    .name = .anitube_tui,
+    .fingerprint = 0xe127469561ff4be3,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.1",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "tests" },
+}
