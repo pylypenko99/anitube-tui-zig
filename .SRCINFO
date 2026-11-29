@@ -1,0 +1,22 @@
+pkgbase = anitube-tui-git
+	pkgdesc = Terminal client for anitube.in.ua written in Zig
+	pkgver = r3.b63eb34
+	pkgrel = 1
+	url = https://github.com/pylypenko99/anitube-tui-zig
+	arch = x86_64
+	arch = aarch64
+	license = unknown
+	makedepends = git
+	makedepends = zig>=0.17.1
+	depends = mpv
+	depends = xdg-utils
+	optdepends = firefox: log in with your existing Firefox profile
+	optdepends = chromium: isolated browser window for logging in
+	optdepends = brave-bin: isolated browser window for logging in
+	optdepends = google-chrome: isolated browser window for logging in
+	provides = anitube-tui
+	conflicts = anitube-tui
+	source = anitube-tui-git::git+https://github.com/pylypenko99/anitube-tui-zig.git
+	sha256sums = SKIP
+
+pkgname = anitube-tui-git
