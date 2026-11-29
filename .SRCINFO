@@ -1,6 +1,6 @@
 pkgbase = anitube-tui-git
 	pkgdesc = Terminal client for anitube.in.ua written in Zig
-	pkgver = r3.b63eb34
+	pkgver = r5.a8c2b6a
 	pkgrel = 1
 	url = https://github.com/pylypenko99/anitube-tui-zig
 	arch = x86_64

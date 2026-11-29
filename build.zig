@@ -23,6 +23,13 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    // У релізних збірках символи й таблиці розгортання стека не потрібні:
+    // без них бінарник у рази менший, а поведінка не змінюється.
+    if (optimize != .debug) {
+        exe.root_module.strip = true;
+        exe.root_module.unwind_tables = .none;
+        exe.root_module.omit_frame_pointer = true;
+    }
     exe.root_module.addOptions("build_info", build_info);
     exe.root_module.addImport("fixtures", fixtures);
     exe.root_module.link_libc = true;

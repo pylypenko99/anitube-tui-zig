@@ -27,11 +27,14 @@
 ## Збирання
 
 ```sh
-zig build -Doptimize=ReleaseFast
+zig build -Doptimize=ReleaseSmall
 # Linux:   zig-out/bin/anitube-tui
-# Windows: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-windows
+# Windows: zig build -Doptimize=ReleaseSmall -Dtarget=x86_64-windows
 #          zig-out/bin/anitube-tui.exe
 ```
+
+`ReleaseSmall` дає найменший бінарник (близько 0,8 МБ). Якщо потрібна швидкодія понад розмір,
+використовуйте `-Doptimize=ReleaseFast`: функціонал той самий, файл більший.
 
 Тести працюють на збережених сторінках з `tests/fixtures` і не потребують мережі:
 

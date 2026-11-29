@@ -3,7 +3,7 @@
 _repo="https://github.com/pylypenko99/anitube-tui-zig.git"
 
 pkgname=anitube-tui-git
-pkgver=r3.b63eb34
+pkgver=r5.a8c2b6a
 pkgrel=1
 pkgdesc="Terminal client for anitube.in.ua written in Zig"
 arch=('x86_64' 'aarch64')
@@ -30,7 +30,7 @@ pkgver() {
 build() {
   cd "$pkgname"
   ZIG_GLOBAL_CACHE_DIR="$srcdir/.zig-global-cache" \
-    zig build -Doptimize=ReleaseFast \
+    zig build -Doptimize=ReleaseSmall \
       --prefix "$srcdir/zig-out" \
       --cache-dir "$srcdir/.zig-cache"
 }
@@ -38,7 +38,7 @@ build() {
 check() {
   cd "$pkgname"
   ZIG_GLOBAL_CACHE_DIR="$srcdir/.zig-global-cache" \
-    zig build test -Doptimize=ReleaseFast \
+    zig build test -Doptimize=ReleaseSmall \
       --cache-dir "$srcdir/.zig-cache"
 }
 
