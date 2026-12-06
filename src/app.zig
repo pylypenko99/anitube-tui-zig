@@ -1731,10 +1731,14 @@ pub const App = struct {
         self.playback = null;
         if (playback.child.wait(self.io)) |_| {} else |_| {}
         self.gpa.destroy(playback.child);
-        const reached_end = reason == .end_of_file;
+        // Кінець серії: mpv сказав «End of file»; або mpv закрили на ендінгу (менше 10%
+        // і не більше 3 хвилин до кінця — те саме правило, що й для «досмотрено»);
+        // або mpv завершився інакше (помилка, без рядка виходу) в останніх секундах.
+        const reached_end = reason == .end_of_file or nearEnd(playback.progress) or
+            (reason != .quit and atEnd(playback.progress));
         recordHistory(&self.hist, playback.target, playback.progress, reached_end);
         if (reached_end) self.saveHistory();
-        switch (reason) {
+        switch (if (reached_end) ExitReason.end_of_file else reason) {
             .end_of_file => {
                 // Поки шукається серія, яку вибрав користувач, автопродовження її не перебиває.
                 if (self.autoplay and self.resolving == null) {
@@ -1773,7 +1777,7 @@ pub const App = struct {
 };
 
 /// Записує в історію, де зупинилося відтворення. Серію після її кінця або
-/// неподалік від нього (менше 10% і не більше 3 хвилин) вважаємо досмотреною.
+/// неподалік від нього (`nearEnd`) вважаємо досмотреною.
 fn recordHistory(
     hist: *history.History,
     target: PlayTarget,
@@ -1784,13 +1788,42 @@ fn recordHistory(
     const position: ?f64 = if (progress) |p| p.pos else null;
     const duration: ?f64 = if (progress) |p| p.duration else null;
     hist.updatePosition(target.anime_url, episode, position, duration);
-    const near_end = if (position != null and duration != null)
-        duration.? > 0.0 and position.? >= duration.? * 0.9 and duration.? - position.? <= 180.0
-    else
-        false;
-    if (reached_end or near_end) {
+    if (reached_end or nearEnd(progress)) {
         hist.finished(target.anime_url, episode.title);
     }
+}
+
+/// Неподалік від кінця: менше 10% і не більше 3 хвилин — ендінг або титри.
+fn nearEnd(progress: ?player.Progress) bool {
+    const p = progress orelse return false;
+    const pos = p.pos orelse return false;
+    const duration = p.duration orelse return false;
+    return duration > 0.0 and pos >= duration * 0.9 and duration - pos <= 180.0;
+}
+
+/// Скільки секунд до кінця ще вважаються кінцем: рядок стану mpv оновлюється не щомиті.
+const END_SLACK: f64 = 5.0;
+
+/// Останнє відоме місце — в останніх секундах серії.
+fn atEnd(progress: ?player.Progress) bool {
+    const p = progress orelse return false;
+    const pos = p.pos orelse return false;
+    const duration = p.duration orelse return false;
+    return duration > 0.0 and duration - pos <= END_SLACK;
+}
+
+test "кінець серії: ендінг і останні секунди" {
+    // Закрили на ендінгу: півтори хвилини до кінця 23-хвилинної серії.
+    try testing.expect(nearEnd(.{ .pos = 1330, .duration = 1420 }));
+    // Середина серії й довгий фільм за 5 хвилин до кінця — ще не кінець.
+    try testing.expect(!nearEnd(.{ .pos = 700, .duration = 1420 }));
+    try testing.expect(!nearEnd(.{ .pos = 6900, .duration = 7200 }));
+    // Останні секунди — кінець навіть для коротких файлів.
+    try testing.expect(atEnd(.{ .pos = 27, .duration = 30 }));
+    try testing.expect(!atEnd(.{ .pos = 20, .duration = 30 }));
+    // Тривалість невідома — судити нема з чого.
+    try testing.expect(!nearEnd(.{ .pos = 1330 }));
+    try testing.expect(!atEnd(null));
 }
 
 /// Типовий варіант: українська озвучка в плеєрі з прямим потоком.
