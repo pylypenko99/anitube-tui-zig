@@ -348,8 +348,11 @@ pub const Screen = struct {
             }
             const cw = width.charWidth(cp);
             if (cw == 0) {
-                // Нульової ширини: приціплюємо до попередньої клітинки.
-                if (last) |li| self.appendZeroWidth(li, cp);
+                // Нульової ширини: приціплюємо до попередньої клітинки. Керівні символи
+                // (ESC, BEL, CSI…) з тексту сайту відкидаємо: інакше сторінка керувала б терміналом.
+                if (!isControl(cp)) {
+                    if (last) |li| self.appendZeroWidth(li, cp);
+                }
                 i += n;
                 continue;
             }
@@ -466,6 +469,11 @@ fn writeSgr(w: *std.Io.Writer, s: Style) error{WriteFailed}!void {
     try w.writeAll("m");
 }
 
+/// C0, DEL і C1: у тексті сайту такі символи — спроба керувати терміналом.
+fn isControl(cp: u21) bool {
+    return cp < 0x20 or (cp >= 0x7f and cp < 0xa0);
+}
+
 // --- Windows: консольні режими й константи очікування ---
 const STD_INPUT_HANDLE: win.DWORD = 0xFFFF_FFF6;
 const STD_OUTPUT_HANDLE: win.DWORD = 0xFFFF_FFF5;
@@ -495,6 +503,27 @@ const ConsoleScreenBufferInfo = extern struct {
     dwMaximumWindowSize: win.COORD,
 };
 
+const KEY_EVENT: u16 = 0x0001;
+
+/// KEY_EVENT_RECORD: символ клавіші приходить в UTF-16 незалежно від кодової сторінки.
+const KeyEventRecord = extern struct {
+    key_down: i32,
+    repeat_count: u16,
+    virtual_key_code: u16,
+    virtual_scan_code: u16,
+    unicode_char: u16,
+    control_key_state: u32,
+};
+
+/// INPUT_RECORD: решта подій (миша, фокус, розмір, меню) не більші за 16 байтів.
+const InputRecord = extern struct {
+    event_type: u16,
+    event: extern union {
+        key: KeyEventRecord,
+        other: [16]u8,
+    },
+};
+
 /// Extern-оголошення kernel32, яких немає в std.os.windows. Аналізуються
 /// лише на цілі Windows; додані в стилі std.
 const kernel32 = struct {
@@ -503,7 +532,9 @@ const kernel32 = struct {
     extern "kernel32" fn SetConsoleMode(h: win.HANDLE, mode: win.DWORD) callconv(.winapi) win.BOOL;
     extern "kernel32" fn GetConsoleScreenBufferInfo(h: win.HANDLE, info: *ConsoleScreenBufferInfo) callconv(.winapi) win.BOOL;
     extern "kernel32" fn WaitForSingleObject(h: win.HANDLE, ms: win.DWORD) callconv(.winapi) win.DWORD;
-    extern "kernel32" fn ReadFile(h: win.HANDLE, buf: [*]u8, to_read: win.DWORD, read: *win.DWORD, overlapped: ?*anyopaque) callconv(.winapi) win.BOOL;
+    extern "kernel32" fn ReadConsoleInputW(h: win.HANDLE, records: [*]InputRecord, len: win.DWORD, read: *win.DWORD) callconv(.winapi) win.BOOL;
+    extern "kernel32" fn GetConsoleOutputCP() callconv(.winapi) win.UINT;
+    extern "kernel32" fn SetConsoleOutputCP(code_page: win.UINT) callconv(.winapi) win.BOOL;
     extern "kernel32" fn WriteFile(h: win.HANDLE, buf: [*]const u8, to_write: win.DWORD, written: *win.DWORD, overlapped: ?*anyopaque) callconv(.winapi) win.BOOL;
 };
 
@@ -516,6 +547,8 @@ const WindowsState = struct {
     h_out: win.HANDLE = undefined,
     old_in: win.DWORD = 0,
     old_out: win.DWORD = 0,
+    /// Перша половина сурогатної пари чекає на другу.
+    high_surrogate: u16 = 0,
 };
 
 const OsState = switch (builtin.os.tag) {
@@ -561,7 +594,7 @@ pub const Terminal = struct {
                 return error.TermFailed;
             t.reloadSize();
         } else {
-            const orig = posix.tcgetattr(0) catch return error.TermFailed;
+            const orig = try getAttr();
             t.state.orig = orig;
             var raw = orig;
             raw.lflag.ICANON = false;
@@ -571,7 +604,7 @@ pub const Terminal = struct {
             // Ctrl-S не має заморожувати вивід.
             raw.iflag.IXON = false;
             // OPOST не вимикаємо: ми самі не малюємо \n.
-            posix.tcsetattr(0, .NOW, raw) catch return error.TermFailed;
+            try setAttr(raw);
             t.reloadSize();
         }
         t.write("\x1b[?1049h\x1b[?25l") catch |err| {
@@ -589,7 +622,7 @@ pub const Terminal = struct {
             _ = kernel32.SetConsoleMode(self.state.h_in, self.state.old_in);
             _ = kernel32.SetConsoleMode(self.state.h_out, self.state.old_out);
         } else {
-            posix.tcsetattr(0, .NOW, self.state.orig) catch {};
+            setAttr(self.state.orig) catch {};
         }
     }
 
@@ -705,21 +738,21 @@ pub const Terminal = struct {
                 else
                     winMs(remaining);
                 const r = kernel32.WaitForSingleObject(self.state.h_in, wait_ms);
-                if (r == WAIT_OBJECT_0) {
-                    var got: win.DWORD = 0;
-                    if (kernel32.ReadFile(
-                        self.state.h_in,
-                        self.buf[self.buf_len..].ptr,
-                        @intCast(self.buf.len - self.buf_len),
-                        &got,
-                        null,
-                    ).toBool() == false) return error.TermFailed;
-                    if (got == 0) return null;
-                    self.buf_len += got;
-                } else if (r == WAIT_TIMEOUT) {
-                    return self.timeoutResult();
-                } else {
+                if (r == WAIT_TIMEOUT) return self.timeoutResult();
+                if (r != WAIT_OBJECT_0) return error.TermFailed;
+                // Сигнал дають і відпускання клавіш, фокус, миша. ReadFile такі записи
+                // пропустив би й чекав наступного символу — головний цикл завмирав би
+                // до натискання. Тож читаємо записи самі й беремо натискання із символом
+                // (в UTF-16, тож кирилиця не залежить від кодової сторінки консолі).
+                var records: [16]InputRecord = undefined;
+                var got: win.DWORD = 0;
+                if (!kernel32.ReadConsoleInputW(self.state.h_in, &records, records.len, &got).toBool())
                     return error.TermFailed;
+                for (records[0..got]) |record| {
+                    if (record.event_type != KEY_EVENT) continue;
+                    const key = record.event.key;
+                    if (key.key_down == 0 or key.unicode_char == 0) continue;
+                    self.pushUtf16(key.unicode_char);
                 }
             } else {
                 var fds = [_]posix.pollfd{.{
@@ -751,6 +784,30 @@ pub const Terminal = struct {
         std.mem.copyForwards(u8, self.buf[0 .. self.buf_len - n], self.buf[n..self.buf_len]);
         self.buf_len -= n;
     }
+
+    /// Символ консолі (UTF-16) → UTF-8 у буфер ключів.
+    fn pushUtf16(self: *Terminal, unit: u16) void {
+        var cp: u21 = unit;
+        switch (unit) {
+            0xD800...0xDBFF => {
+                self.state.high_surrogate = unit;
+                return;
+            },
+            0xDC00...0xDFFF => {
+                const high = self.state.high_surrogate;
+                self.state.high_surrogate = 0;
+                if (high == 0) return;
+                cp = 0x10000 + ((@as(u21, high - 0xD800) << 10) | (unit - 0xDC00));
+            },
+            else => self.state.high_surrogate = 0,
+        }
+        var bytes: [4]u8 = undefined;
+        const n = std.unicode.utf8Encode(cp, &bytes) catch return;
+        // Повний буфер: символ губиться, але межі не порушуються.
+        if (self.buf_len + n > self.buf.len) return;
+        @memcpy(self.buf[self.buf_len..][0..n], bytes[0..n]);
+        self.buf_len += n;
+    }
 };
 
 /// Перетворює тривалість на мілісекунди для poll(); нуль або менше — без очікування.
@@ -765,6 +822,45 @@ fn winMs(d: std.Io.Duration) win.DWORD {
     const m = d.toMilliseconds();
     if (m <= 0) return 0;
     return @intCast(@min(m, @as(i64, std.math.maxInt(win.DWORD))));
+}
+
+/// termios на Linux — прямим ioctl. Zig 0.17 описує `std.c.termios` ядерною структурою
+/// (44 байти), а tcgetattr із glibc пише свою на 60: зайві 16 байтів затирали стек
+/// (у ReleaseFast — регістр з адресою App, і програма падала на старті).
+fn getAttr() error{TermFailed}!posix.termios {
+    if (builtin.os.tag == .linux) {
+        var t: std.os.linux.termios = undefined;
+        if (std.os.linux.errno(std.os.linux.tcgetattr(0, &t)) != .SUCCESS) return error.TermFailed;
+        return t;
+    }
+    const t = posix.tcgetattr(0) catch return error.TermFailed;
+    return t;
+}
+
+fn setAttr(t: posix.termios) error{TermFailed}!void {
+    if (builtin.os.tag == .linux) {
+        if (std.os.linux.errno(std.os.linux.tcsetattr(0, .NOW, &t)) != .SUCCESS) return error.TermFailed;
+        return;
+    }
+    posix.tcsetattr(0, .NOW, t) catch return error.TermFailed;
+}
+
+/// Кодова сторінка виводу консолі до запуску; 0 — консолі немає.
+var saved_output_cp: win.UINT = 0;
+
+/// Windows: консоль показує байти у своїй кодовій сторінці (OEM), а програма пише UTF-8.
+/// Перемикає на UTF-8 на весь час роботи; `restoreConsole` повертає як було.
+pub fn useUtf8Console() void {
+    if (builtin.os.tag == .windows) {
+        saved_output_cp = kernel32.GetConsoleOutputCP();
+        if (saved_output_cp != 0) _ = kernel32.SetConsoleOutputCP(65001);
+    }
+}
+
+pub fn restoreConsole() void {
+    if (builtin.os.tag == .windows) {
+        if (saved_output_cp != 0) _ = kernel32.SetConsoleOutputCP(saved_output_cp);
+    }
 }
 
 // ------------------------------------------------------------------ тести

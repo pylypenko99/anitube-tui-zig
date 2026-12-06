@@ -13,6 +13,7 @@ const util = @import("util.zig");
 const types = @import("types.zig");
 const jsonx = @import("jsonx.zig");
 const auth = @import("auth.zig");
+const firefox_mod = @import("firefox.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -116,6 +117,12 @@ pub fn isFirefox(program_name: []const u8) bool {
     return false;
 }
 
+/// Профілі в `~/.mozilla/firefox` (`%APPDATA%\Mozilla\Firefox`) — лише в самого Firefox
+/// (і ESR, Developer Edition, Nightly); у LibreWolf, Floorp, Zen, Tor Browser свої теки.
+pub fn usesFirefoxProfile(program_name: []const u8) bool {
+    return containsIgnoreCase(fileStem(program_name), "firefox");
+}
+
 /// Останній компонент шляху без розширення (як `Path::file_stem`).
 fn fileStem(path: []const u8) []const u8 {
     var name = path;
@@ -198,7 +205,8 @@ fn tempProfile(gpa: Allocator, io: Io, d: *diag.Diag) Error![]u8 {
     const cwd = std.Io.Dir.cwd();
     // Рештки попереднього запуску з тим самим pid.
     cwd.deleteTree(io, dir) catch {};
-    std.Io.Dir.createDirAbsolute(io, dir, .default_dir) catch |err|
+    // Лише для власника: інші користувачі не мають читати cookies тимчасового профілю.
+    std.Io.Dir.createDirAbsolute(io, dir, firefox_mod.privateDirPermissions()) catch |err|
         return d.set("не вдалося створити тимчасовий профіль: {s}", .{@errorName(err)});
     return dir;
 }

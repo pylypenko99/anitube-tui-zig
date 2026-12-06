@@ -65,6 +65,11 @@ pub const Player = struct {
     /// Заголовки й субтитри хостингу отримує лише mpv: іншим плеєрам передається тільки посилання.
     /// `start` — з якої секунди почати (лише mpv): так продовжують недосмотрену серію.
     pub fn spawn(self: *Player, d: *diag.Diag, stream: *const types.Stream, title: []const u8, start: ?f64) Error!*std.process.Child {
+        // Адреса від хостингу стоїть в argv останньою: не http(s) — і плеєр прочитав би
+        // її як власний параметр (`--log-file=…`).
+        if (!util.startsWith(stream.url, "https://") and !util.startsWith(stream.url, "http://")) {
+            return d.set("хостинг віддав непідтримуване посилання на відео", .{});
+        }
         // Аргументи — в тимчасовій арені: spawn копіює їх собі, після повернення арену звільнено.
         var argv_arena = std.heap.ArenaAllocator.init(self.gpa);
         defer argv_arena.deinit();
@@ -95,6 +100,8 @@ pub const Player = struct {
                 try argv.append(a, try util.fmt(a, "--sub-delay={d}", .{delay}));
             }
         }
+        // Для mpv `--` завершує параметри: далі лише адреса.
+        if (self.mpv) try argv.append(a, "--");
         try argv.append(a, stream.url);
 
         const child = std.process.spawn(self.io, .{

@@ -1,6 +1,7 @@
 //! Дрібні помічники: рядки, числа, адреси.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const mem = std.mem;
 const Allocator = mem.Allocator;
 
@@ -175,8 +176,23 @@ pub fn domainIs(domain: []const u8, name: []const u8) bool {
 
 extern "c" fn getenv(name: [*:0]const u8) ?[*:0]u8;
 
-/// Значення змінної середовища (копія в `alloc`) або `null`.
+/// Значення змінної середовища (копія в `alloc`) або `null`. У Windows — з блоку
+/// оточення процесу (UTF-16 → WTF-8): getenv віддав би ANSI-кодування, і шлях
+/// на кшталт `C:\Users\Андрій` став би непридатним.
 pub fn env(alloc: Allocator, name: []const u8) Allocator.Error!?[]u8 {
+    if (builtin.os.tag == .windows) {
+        var entries = std.os.windows.peb().ProcessParameters.Environment;
+        while (entries[0] != 0) {
+            const wide = mem.sliceTo(entries, 0);
+            entries += wide.len + 1;
+            const entry = try std.unicode.wtf16LeToWtf8Alloc(alloc, wide);
+            defer alloc.free(entry);
+            // Імена на кшталт `=C:` починаються з `=`: роздільник шукаємо з другого символу.
+            const eq = mem.indexOfScalarPos(u8, entry, 1, '=') orelse continue;
+            if (std.ascii.eqlIgnoreCase(entry[0..eq], name)) return @as(?[]u8, try alloc.dupe(u8, entry[eq + 1 ..]));
+        }
+        return null;
+    }
     const n = try alloc.allocSentinel(u8, name.len, 0);
     defer alloc.free(n);
     @memcpy(n, name);

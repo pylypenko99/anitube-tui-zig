@@ -322,6 +322,8 @@ fn doRequest(job: *Job) anyerror!Response {
             .accept_encoding = .omit,
             .content_type = if (job.content_type) |ct| .{ .override = ct } else .default,
         },
+        // Cookie лишається в extra_headers: у Zig 0.17.1 `sendHead` privileged_headers
+        // не пише взагалі, тож сесія до сайту просто не доходила б.
         .extra_headers = job.headers,
     });
     defer req.deinit();

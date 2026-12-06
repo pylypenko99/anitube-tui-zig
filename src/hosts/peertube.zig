@@ -84,7 +84,8 @@ pub fn variant(alloc: Allocator, master: []const u8, master_url: []const u8) All
                 const wh = util.splitOnce(res, "x") orelse break :pixels;
                 const width = util.parseUnsigned(u64, wh.head) orelse break :pixels;
                 const height = util.parseUnsigned(u64, wh.tail) orelse break :pixels;
-                pixels = width * height;
+                // Насичене множення: ворожий плейлист не переповнить добуток.
+                pixels = width *| height;
             }
             pending = .{ .pixels = pixels, .group = attribute(line, "AUDIO") };
         } else if (util.trim(line).len > 0 and line[0] != '#') {

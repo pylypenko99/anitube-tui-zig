@@ -49,7 +49,7 @@ pub const Profile = struct {
             return d.set("не вдалося прочитати cookies Firefox: {s}", .{@errorName(err)});
         defer db.deinit();
 
-        const rows = try db.rows(d, gpa, "moz_cookies", &.{ "name", "value", "host" });
+        const rows = try db.rows(d, gpa, "moz_cookies", &.{ "name", "value", "host", "originAttributes" });
         defer {
             for (rows) |row| {
                 for (row) |cell| if (cell) |bytes| gpa.free(bytes);
@@ -71,6 +71,10 @@ pub const Profile = struct {
             const value = row[1] orelse continue; // без значення cookie не потрібен
             const host = row[2] orelse continue;
             if (!mem.eql(u8, mem.trimStart(u8, host, "."), domain)) continue;
+            // Лише звичайний контекст: у контейнерів і розділених сайтів — інші сесії.
+            if (row[3]) |attributes| {
+                if (attributes.len > 0) continue;
+            }
             if (irrelevant(name)) continue;
             try found.append(gpa, .{
                 .name = try gpa.dupe(u8, name),
@@ -297,13 +301,17 @@ const Copy = struct {
         cwd.deleteTree(io, dir) catch {};
         std.Io.Dir.createDirAbsolute(io, dir, privateDirPermissions()) catch |err|
             return d.set("не вдалося створити тимчасову теку: {s}", .{@errorName(err)});
+        // Копія всієї бази cookies не має лишитися в /tmp, якщо далі щось зірветься.
+        errdefer cwd.deleteTree(io, dir) catch {};
 
         const db = std.Io.Dir.path.join(gpa, &.{ dir, "cookies.sqlite" }) catch return error.OutOfMemory;
         errdefer gpa.free(db);
         const wal = std.Io.Dir.path.join(gpa, &.{ dir, "cookies.sqlite-wal" }) catch return error.OutOfMemory;
         errdefer gpa.free(wal);
 
-        for ([_][]const u8{ "cookies.sqlite", "cookies.sqlite-wal" }) |file_name| {
+        // Спершу WAL, потім база: чекпойнт між читаннями тоді не змішає стару базу
+        // з кадрами нового покоління WAL.
+        for ([_][]const u8{ "cookies.sqlite-wal", "cookies.sqlite" }) |file_name| {
             const from = std.Io.Dir.path.join(gpa, &.{ profile, file_name }) catch return error.OutOfMemory;
             defer gpa.free(from);
             // Немає файла — немає копії (wal буває не завжди).
@@ -342,7 +350,7 @@ fn processId() u32 {
 }
 
 /// Тека, доступна лише власникові (у Unix — права 0700).
-fn privateDirPermissions() std.Io.File.Permissions {
+pub fn privateDirPermissions() std.Io.File.Permissions {
     return switch (native_os) {
         .windows => .default_dir,
         else => std.Io.File.Permissions.fromMode(0o700),

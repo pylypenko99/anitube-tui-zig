@@ -160,6 +160,13 @@ pub const Site = struct {
         return .{ .cookie = cookie, .user_agent = ua };
     }
 
+    /// Cookies сесії йдуть лише на сам сайт і лише через https: адреса з картки
+    /// чи з історії може вести деінде.
+    fn ownUrl(url: []const u8) bool {
+        const u = util.parseUrl(url) orelse return false;
+        return std.ascii.eqlIgnoreCase(u.scheme, "https") and util.domainIs(u.host, types.DOMAIN);
+    }
+
     /// Список аніме зі сторінки сайту.
     pub fn listing(self: *Site, d: *diag.Diag, alloc: Allocator, page: PageRef) Error!types.ListingPage {
         const request: []const u8 = switch (page) {
@@ -176,7 +183,9 @@ pub const Site = struct {
         const sess = try self.sessionData(alloc);
         var headers: std.ArrayList(http.Header) = .empty;
         defer headers.deinit(alloc);
-        if (sess.cookie) |cookie| try headers.append(alloc, cookie);
+        if (sess.cookie) |cookie| {
+            if (ownUrl(request)) try headers.append(alloc, cookie);
+        }
         var response = try self.client.getWithAgent(d, request, headers.items, sess.user_agent);
         defer response.deinit(self.gpa);
         if (response.status < 200 or response.status >= 300) {
@@ -191,7 +200,9 @@ pub const Site = struct {
         const sess = try self.sessionData(alloc);
         var headers: std.ArrayList(http.Header) = .empty;
         defer headers.deinit(alloc);
-        if (sess.cookie) |cookie| try headers.append(alloc, cookie);
+        if (sess.cookie) |cookie| {
+            if (ownUrl(url)) try headers.append(alloc, cookie);
+        }
         var response = try self.client.getWithAgent(d, url, headers.items, sess.user_agent);
         defer response.deinit(self.gpa);
         if (response.status < 200 or response.status >= 300) {

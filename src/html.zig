@@ -56,6 +56,9 @@ pub const Node = struct {
     }
 };
 
+/// Найбільша глибина вкладеності елементів: обходи дерева рекурсивні.
+const MAX_DEPTH = 256;
+
 fn collectText(node: *const Node, alloc: Allocator, buf: *std.ArrayList(u8)) Allocator.Error!void {
     if (node.kind == .text) {
         try buf.appendSlice(alloc, node.text);
@@ -493,6 +496,9 @@ const Tokenizer = struct {
             self.pos = if (end.close_len > 0) end.start + end.close_len else self.html.len;
             return;
         }
+        // Незакриті теги ворожої сторінки не мають вичерпати стек рекурсивних обходів:
+        // глибші елементи стають сусідами, а не нащадками.
+        if (self.stack.items.len >= MAX_DEPTH) return;
         try self.stack.append(self.alloc, node);
     }
 

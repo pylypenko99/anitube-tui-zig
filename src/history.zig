@@ -14,6 +14,8 @@ const Error = diag.Error;
 
 /// Скільки аніме тримається в історії: найновіші.
 pub const LIMIT: usize = 200;
+/// Найбільша правдоподібна позиція чи тривалість серії, с (~115 діб).
+const MAX_SECONDS: f64 = 1e7;
 
 /// Де зупинилися в серії.
 pub const Resume = struct {
@@ -175,7 +177,17 @@ pub const History = struct {
         self.path = try gpa.dupe(u8, path);
         if (readText(gpa, io, path)) |text| {
             defer gpa.free(text);
-            self.entries = try decode(gpa, text);
+            self.entries = decode(gpa, text) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Corrupt => blk: {
+                    // Зіпсований файл не затираємо наступним збереженням — відкладаємо вбік.
+                    const aside = try util.fmt(gpa, "{s}.bad", .{path});
+                    defer gpa.free(aside);
+                    const cwd = std.Io.Dir.cwd();
+                    cwd.rename(path, cwd, aside, io) catch {};
+                    break :blk .empty;
+                },
+            };
         } else |_| {}
         return self;
     }
@@ -362,8 +374,11 @@ fn writeOptionalNumber(w: *std.Io.Writer, value: ?f64) Allocator.Error!void {
 
 /// Записи з пошкодженими полями пропускаються: решта історії лишається.
 /// Володіє записами; зайві (за межами LIMIT) звільняє сам.
-fn decode(gpa: Allocator, text: []const u8) Allocator.Error!std.ArrayList(Entry) {
-    const parsed = jsonx.parse(gpa, text) catch return .empty;
+fn decode(gpa: Allocator, text: []const u8) (Allocator.Error || error{Corrupt})!std.ArrayList(Entry) {
+    const parsed = jsonx.parse(gpa, text) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Corrupt,
+    };
     defer parsed.deinit();
     const value = parsed.value;
     var entries: std.ArrayList(Entry) = .empty;
@@ -417,7 +432,8 @@ fn decode(gpa: Allocator, text: []const u8) Allocator.Error!std.ArrayList(Entry)
 
 fn finite(value: ?f64) ?f64 {
     const f = value orelse return null;
-    if (!std.math.isFinite(f) or f < 0) return null;
+    // Більше за MAX_SECONDS — зіпсоване значення: перетворення на цілі секунди було б UB.
+    if (!std.math.isFinite(f) or f < 0 or f > MAX_SECONDS) return null;
     return f;
 }
 
@@ -426,16 +442,23 @@ fn readText(gpa: Allocator, io: Io, path: []const u8) ![]u8 {
 }
 
 fn writeJsonFile(gpa: Allocator, io: Io, path: []const u8, bytes: []const u8) !void {
-    const temporary = try util.fmt(gpa, "{s}.tmp", .{path});
+    // Своє ім'я тимчасового файла: два запущені екземпляри не пишуть в один.
+    var nonce: [4]u8 = undefined;
+    Io.random(io, &nonce);
+    const temporary = try util.fmt(gpa, "{s}.{x}.tmp", .{ path, std.mem.readInt(u32, &nonce, .little) });
     defer gpa.free(temporary);
     const dir = std.Io.Dir.cwd();
     // Тека могла ще не існувати (перший запуск).
     if (std.fs.path.dirname(temporary)) |parent| {
         dir.createDirPath(io, parent) catch {};
     }
-    var file = try dir.createFile(io, temporary, .{});
-    defer file.close(io);
-    try file.writeStreamingAll(io, bytes);
+    {
+        var file = try dir.createFile(io, temporary, .{});
+        defer file.close(io);
+        try file.writeStreamingAll(io, bytes);
+        // На диск до перейменування: збій живлення не лишить порожньої історії.
+        try file.sync(io);
+    }
     try dir.rename(temporary, dir, path, io);
 }
 
@@ -611,19 +634,19 @@ test "resume continues after the finished episode" {
 
 test "broken files keep the readable entries" {
     const a = std.testing.allocator;
-    var entries = try decode(a, "not json");
-    defer {
-        for (entries.items) |*e| e.deinit(a);
-        entries.deinit(a);
-    }
-    try std.testing.expectEqual(@as(usize, 0), entries.items.len);
+    // Не JSON узагалі: openPath відкладе такий файл убік, а не затре наступним збереженням.
+    try std.testing.expectError(error.Corrupt, decode(a, "not json"));
 
-    entries = try decode(a, "{\"anime\":[" ++
+    var entries = try decode(a, "{\"anime\":[" ++
         "{\"url\":\"https://x/1\",\"title\":\"Старе\",\"updated\":5,\"group\":[\"G\"],\"total\":2," ++
         "\"resume\":{\"title\":\"1 серія\",\"url\":\"u\",\"position\":12.4,\"duration\":-1},\"watched\":[\"1 серія\"]}," ++
         "{\"url\":\"https://x/2\",\"title\":\"Новіше\",\"updated\":9,\"resume\":{\"url\":\"без назви\"}}," ++
         "{\"url\":\"https://x/3\",\"title\":\"Найновіше\",\"updated\":9,\"resume\":{\"title\":\"4 серія\",\"url\":\"v\"},\"watched\":\"не список\"}," ++
         "{\"title\":\"без адреси\"}]}");
+    defer {
+        for (entries.items) |*e| e.deinit(a);
+        entries.deinit(a);
+    }
     try std.testing.expectEqual(@as(usize, 2), entries.items.len);
     try std.testing.expectEqualStrings("Найновіше", entries.items[0].title);
     const old = &entries.items[1];

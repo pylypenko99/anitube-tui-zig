@@ -265,7 +265,9 @@ pub fn logout(session: *const Session, gpa: Allocator, io: Io) void {
     var d = diag.Diag.init(a);
     defer d.deinit();
     const header = Session.header(a, session.cookies) catch return;
-    var client = http.Client.init(a, io, session.user_agent, .fromSeconds(15)) catch return;
+    // Клієнт — на gpa, не на арені: потік запиту, що завис довше тайм-ауту,
+    // ще користується ним після виходу з функції.
+    var client = http.Client.init(gpa, io, session.user_agent, .fromSeconds(15)) catch return;
     defer client.deinit();
     const headers = [_]http.Header{.{ .name = "cookie", .value = header }};
     var home = client.get(&d, parse.BASE ++ "/", &headers) catch return;

@@ -4,6 +4,7 @@ const std = @import("std");
 const app_mod = @import("app.zig");
 const auth = @import("auth.zig");
 const browser = @import("browser.zig");
+const history = @import("history.zig");
 const player_mod = @import("player.zig");
 const site_mod = @import("site.zig");
 const tui = @import("tui.zig");
@@ -28,6 +29,9 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
     const arena = init.arena.allocator();
+    // Windows: рядки програми — в UTF-8; консоль перемикається на весь час роботи.
+    tui.useUtf8Console();
+    defer tui.restoreConsole();
 
     var args_list: std.ArrayList([]const u8) = .empty;
     var it = try std.process.Args.Iterator.initAllocator(init.minimal.args, arena);
@@ -45,7 +49,7 @@ pub fn main(init: std.process.Init) !void {
         error.Unknown => {
             const unknown = unknownArg(args_list.items) orelse "";
             std.debug.print("Невідомий параметр: {s}\n\n{s}", .{ unknown, USAGE });
-            std.process.exit(2);
+            exit(2);
         },
     };
     if (parsed.help) {
@@ -69,30 +73,37 @@ pub fn main(init: std.process.Init) !void {
         fail("Не вистачило пам'яті", 1);
     const browser_program = browser.program(gpa, io, parsed.browser) catch null;
 
-    const app = app_mod.App.create(gpa, io, site_ptr, player_value, browser_program) catch
+    const hist = history.History.load(gpa, io) catch fail("Не вистачило пам'яті", 1);
+    const app = app_mod.App.create(gpa, io, site_ptr, player_value, browser_program, hist) catch
         fail("Не вистачило пам'яті", 1);
 
     var terminal = tui.Terminal.init(io) catch {
         std.debug.print("Не вдалося підготувати термінал\n", .{});
         app.deinit();
-        std.process.exit(1);
+        exit(1);
     };
     app.run(&terminal) catch {
         terminal.deinit();
         const message = app.d.message();
         std.debug.print("Помилка: {s}\n", .{message});
         app.deinit();
-        std.process.exit(1);
+        exit(1);
     };
     terminal.deinit();
     app.deinit();
     // Фонові завдання можуть ще тримати мережу/арени; не даємо
     // деініціалізатору алокатора змагатися з ними — процес завершує ОС.
-    std.process.exit(0);
+    exit(0);
 }
 
 fn fail(message: []const u8, code: u8) noreturn {
     std.debug.print("{s}\n", .{message});
+    exit(code);
+}
+
+/// Вихід із поверненням кодової сторінки консолі (defer при `exit` не виконується).
+fn exit(code: u8) noreturn {
+    tui.restoreConsole();
     std.process.exit(code);
 }
 

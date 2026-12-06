@@ -160,8 +160,11 @@ const Proxy = struct {
         file.* = .{ .url = url_copy, .size = size, .key = key };
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
+        // Адреса — до вставки: після неї невдача лишила б у списку звільнений файл.
+        const address = try util.fmt(alloc, "http://127.0.0.1:{d}/{d}", .{ self.port, self.files.items.len });
+        errdefer alloc.free(address);
         try self.files.append(self.gpa, file);
-        return util.fmt(alloc, "http://127.0.0.1:{d}/{d}", .{ self.port, self.files.items.len - 1 });
+        return address;
     }
 };
 
@@ -197,7 +200,11 @@ pub fn ensureProxy(io: Io, gpa: Allocator, d: *diag.Diag) Error!*Proxy {
 fn acceptLoop(proxy: *Proxy) void {
     const io = proxy.io;
     while (true) {
-        const conn = proxy.server.accept(io) catch continue;
+        const conn = proxy.server.accept(io) catch {
+            // Постійна помилка (вичерпані дескриптори тощо) не має крутити ядро на 100%.
+            Io.sleep(io, .fromMilliseconds(100), .awake) catch {};
+            continue;
+        };
         const thread = std.Thread.spawn(.{}, serveConnection, .{ proxy, conn }) catch {
             conn.close(io);
             continue;
@@ -290,9 +297,11 @@ fn serve(proxy: *Proxy, conn: Io.net.Stream) !void {
     try util.print(&head.writer, "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Length: {d}\r\nConnection: close\r\n", .{len});
     if (ranged) try util.print(&head.writer, "Content-Range: bytes {d}-{d}/{d}\r\n", .{ start, end, target.size });
     try util.writeAll(&head.writer, "\r\n");
-    out.writeAll(head.written()) catch return;
-    out.flush() catch return;
-    if (util.eqlIgnoreCase(method, "HEAD")) return;
+    if (util.eqlIgnoreCase(method, "HEAD")) {
+        out.writeAll(head.written()) catch return;
+        out.flush() catch return;
+        return;
+    }
 
     // MEGA віддає шифровані діапазони за стандартним заголовком Range.
     const range_value = try util.fmt(proxy.gpa, "bytes={d}-{d}", .{ start, end });
@@ -304,17 +313,27 @@ fn serve(proxy: *Proxy, conn: Io.net.Stream) !void {
     var client = http.Client.init(proxy.gpa, io, types.USER_AGENT, Io.Duration.zero) catch return;
     defer client.deinit();
 
+    // Заголовок відповіді йде з першим шматком від MEGA: так mpv не отримає
+    // обіцяних 200/206 без жодного байта, якщо адреса протермінувалася.
     var stream_state = StreamState{
         .writer = out,
+        .head = head.written(),
         .cipher = target.key.cipher(start),
         .left = len,
     };
     client.stream(&request_diag, .GET, target.url, &headers, @ptrCast(&stream_state), streamChunk) catch {};
+    if (!stream_state.head_sent) {
+        out.writeAll("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") catch return;
+        out.flush() catch return;
+    }
 }
 
 /// Стан передачі: куди писати, чим розшифровувати і скільки байтів лишилося.
 const StreamState = struct {
     writer: *Io.Writer,
+    /// Заголовок HTTP-відповіді mpv; пишеться перед першим шматком даних.
+    head: []const u8 = "",
+    head_sent: bool = false,
     cipher: Cipher,
     left: u64,
 };
@@ -322,6 +341,10 @@ const StreamState = struct {
 /// Розшифровує шматок від MEGA і пише його в з'єднання mpv.
 fn streamChunk(context: *anyopaque, chunk: []const u8) anyerror!void {
     const state: *StreamState = @ptrCast(@alignCast(context));
+    if (!state.head_sent) {
+        try state.writer.writeAll(state.head);
+        state.head_sent = true;
+    }
     const take: usize = @intCast(@min(chunk.len, state.left));
     if (take == 0) return error.StreamFinished;
     var buffer: [16 * 1024]u8 = undefined;

@@ -158,7 +158,7 @@ pub const Db = struct {
             else => return d.set("база cookies пошкоджена: сторінка {d} не таблиця", .{pgno}),
         };
         const pointers_at = base + header_size;
-        if (pointers_at + 2 * cell_count > bytes.len) {
+        if (pointers_at + 2 * @as(usize, cell_count) > bytes.len) {
             return d.set("база cookies пошкоджена: сторінка {d} зі зіпсованими комірками", .{pgno});
         }
         for (0..cell_count) |i| {
@@ -268,6 +268,8 @@ pub fn open(
     if (db.len >= 21) {
         const raw = readInt(u16, db[16..18]);
         db_struct.page_size = if (raw == 1) 65536 else raw;
+        // Зарезервовані байти віднімаються лише від перевіреного розміру сторінки.
+        if (db_struct.page_size < 512 or db[20] > db_struct.page_size - 480) return error.Failed;
         db_struct.usable = db_struct.page_size - db[20];
     } else if (wal.len >= 12) {
         const raw = readInt(u32, wal[8..12]);
@@ -364,6 +366,8 @@ fn columnName(alloc: Allocator, def: []const u8) (Allocator.Error || error{Corru
 }
 
 /// Останні кадри WAL до найостаннішого коміту: номер сторінки → її байти.
+/// Кадри перевіряються наскрізною контрольною сумою, як у самій SQLite: копія,
+/// знята посеред запису, обривається на першому неповному кадрі.
 fn parseWal(gpa: Allocator, wal: []const u8, expected_page_size: u32) OpenError!std.AutoHashMapUnmanaged(u32, []const u8) {
     var frames: std.AutoHashMapUnmanaged(u32, []const u8) = .empty;
     errdefer frames.deinit(gpa);
@@ -372,6 +376,11 @@ fn parseWal(gpa: Allocator, wal: []const u8, expected_page_size: u32) OpenError!
     if (magic != 0x377f0682 and magic != 0x377f0683) return error.Failed;
     const page_size = readPageSize(wal);
     if (page_size != expected_page_size) return error.Failed;
+    // Порядок слів суми: 0x377f0683 — big-endian, 0x377f0682 — little-endian.
+    const order: std.builtin.Endian = if (magic == 0x377f0683) .big else .little;
+    var sum: [2]u32 = .{ 0, 0 };
+    walChecksum(order, wal[0..24], &sum);
+    if (sum[0] != readInt(u32, wal[24..28]) or sum[1] != readInt(u32, wal[28..32])) return error.Failed;
     const salt1 = readInt(u32, wal[16..20]);
     const salt2 = readInt(u32, wal[20..24]);
     const stride: usize = 24 + page_size;
@@ -384,6 +393,11 @@ fn parseWal(gpa: Allocator, wal: []const u8, expected_page_size: u32) OpenError!
         while (offset + stride <= wal.len) : (offset += stride) {
             if (readInt(u32, wal[offset + 8 ..][0..4]) != salt1 or
                 readInt(u32, wal[offset + 12 ..][0..4]) != salt2) break;
+            // Сума наскрізна: заголовок кадру (8 байтів) і сторінка поверх попередньої.
+            walChecksum(order, wal[offset..][0..8], &sum);
+            walChecksum(order, wal[offset + 24 ..][0..page_size], &sum);
+            if (sum[0] != readInt(u32, wal[offset + 16 ..][0..4]) or
+                sum[1] != readInt(u32, wal[offset + 20 ..][0..4])) break;
             seen += 1;
             if (readInt(u32, wal[offset + 4 ..][0..4]) != 0) commits = seen;
         }
@@ -397,6 +411,15 @@ fn parseWal(gpa: Allocator, wal: []const u8, expected_page_size: u32) OpenError!
         offset += stride;
     }
     return frames;
+}
+
+/// Контрольна сума WAL (формат SQLite): пари 32-бітних слів, наскрізно від попередньої.
+fn walChecksum(order: std.builtin.Endian, data: []const u8, sum: *[2]u32) void {
+    var i: usize = 0;
+    while (i + 8 <= data.len) : (i += 8) {
+        sum[0] +%= mem.readInt(u32, data[i..][0..4], order) +% sum[1];
+        sum[1] +%= mem.readInt(u32, data[i + 4 ..][0..4], order) +% sum[0];
+    }
 }
 
 fn readPageSize(wal: []const u8) usize {

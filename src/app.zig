@@ -507,18 +507,20 @@ pub const App = struct {
     d: diag.Diag,
 
     /// Сайт уже з сесією (головний потік завантажив її з диска).
+    /// Історію (`History.load` або порожню в тестах) App забирає собі.
     pub fn create(
         gpa: Allocator,
         io: Io,
         site_ptr: *site.Site,
         player_value: player.Player,
         browser_program: ?[]u8,
+        history_value: history.History,
     ) Allocator.Error!*App {
+        var hist = history_value;
+        errdefer hist.deinit();
         const menus = try gpa.create(Arena);
         errdefer gpa.destroy(menus);
         menus.* = .init(gpa);
-        var hist = try history.History.load(gpa, io);
-        errdefer hist.deinit();
         const catalog = try Catalog.create(gpa, .latest);
         errdefer {
             var c = catalog;
@@ -1139,10 +1141,18 @@ pub const App = struct {
             self.abortResolve();
             return;
         };
+        // Звіт виділяється тут: без пам'яті в завданні очікування лишилося б без відповіді,
+        // а ціль, на яку дивиться екран, — звільненою.
+        const outcome = self.gpa.create(StreamOutcome) catch {
+            destroyArena(self.gpa, arena);
+            self.abortResolve();
+            return;
+        };
         const target_copy = self.resolving.?.target;
         self.site.retain();
-        const thread = std.Thread.spawn(.{}, streamTask, .{ self.site, self.queueRef(), arena, req, target_copy, url }) catch {
+        const thread = std.Thread.spawn(.{}, streamTask, .{ self.site, self.queueRef(), arena, outcome, req, target_copy, url }) catch {
             self.site.release();
+            self.gpa.destroy(outcome);
             destroyArena(self.gpa, arena);
             self.abortResolve();
             return;
@@ -1162,6 +1172,7 @@ pub const App = struct {
         site_ptr: *site.Site,
         queue: *Queue,
         arena: *Arena,
+        outcome: *StreamOutcome,
         req: u64,
         target: PlayTarget,
         embed: []const u8,
@@ -1169,13 +1180,6 @@ pub const App = struct {
         defer site_ptr.release();
         var d = diag.Diag.init(arena.allocator());
         defer d.deinit();
-        const gpa = arena.child_allocator;
-        const outcome = gpa.create(StreamOutcome) catch {
-            var t = target;
-            t.deinit();
-            destroyArena(gpa, arena);
-            return;
-        };
         if (site_ptr.stream(&d, arena.allocator(), embed)) |stream| {
             outcome.* = .{ .req = req, .arena = arena, .target = target, .stream = stream, .error_text = "" };
         } else |_| {
@@ -1288,10 +1292,12 @@ pub const App = struct {
 
     fn openBrowserTask(queue: *Queue, arena: *Arena, io: Io, url: []const u8) void {
         const gpa = arena.child_allocator;
+        // Без cmd.exe: у ньому `&` з адреси (`?a=1&b=2`) став би наступною командою.
+        const target = browserUrl(arena.allocator(), url) catch url;
         const argv: []const []const u8 = if (@import("builtin").os.tag == .windows)
-            &.{ "cmd", "/c", "start", "", url }
+            &.{ "rundll32", "url.dll,FileProtocolHandler", target }
         else
-            &.{ "xdg-open", url };
+            &.{ "xdg-open", target };
         var child = std.process.spawn(io, .{
             .argv = argv,
             .stdin = .ignore,
@@ -1321,6 +1327,17 @@ pub const App = struct {
         destroyArena(gpa, arena);
     }
 
+    /// Адреса для браузера: пробіли й лапки — у %-коді, щоб вона лишалася одним аргументом.
+    fn browserUrl(alloc: Allocator, url: []const u8) Allocator.Error![]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        for (url) |c| switch (c) {
+            ' ' => try out.appendSlice(alloc, "%20"),
+            '"' => try out.appendSlice(alloc, "%22"),
+            else => try out.append(alloc, c),
+        };
+        return out.toOwnedSlice(alloc);
+    }
+
     /// `u`: гість входить через браузер, увійдений бачить меню аккаунта.
     fn account(self: *App) void {
         if (self.loginPending()) {
@@ -1343,12 +1360,19 @@ pub const App = struct {
         const url: []const u8 = types.BASE ++ "/";
         const cancel = self.gpa.create(std.atomic.Value(bool)) catch return;
         cancel.* = .init(false);
+        // Арена звіту виділяється тут: без неї завдання не змогло б відповісти,
+        // і вхід лишився б у стані з уже звільненим прапорцем.
+        const arena = self.gpa.create(Arena) catch {
+            self.gpa.destroy(cancel);
+            return;
+        };
+        arena.* = .init(self.gpa);
         // Firefox віддає вхід із власного профілю користувача — з уже наявними
         // паролями й входами. Без профілю (і в Chromium-браузерів, чиї cookies
         // зашифровані) — з окремого чистого вікна.
         var child: ?*browser.ChildHandle = null;
         var source: ?auth.CookieSource = null;
-        if (browser.isFirefox(program)) {
+        if (browser.usesFirefoxProfile(program)) {
             if (firefox.find(self.gpa, self.io)) |profile| {
                 if (auth.ProfileSource.create(self.gpa, self.io, program, url, profile)) |ps| {
                     source = ps.source();
@@ -1359,20 +1383,23 @@ pub const App = struct {
             const launched = browser.Browser.launch(self.gpa, self.io, program, url, &self.d) catch {
                 self.errorStatus(self.d.message());
                 self.d.text.clearRetainingCapacity();
+                destroyArena(self.gpa, arena);
                 self.gpa.destroy(cancel);
                 return;
             };
             child = launched.handle();
             const wrapper = BrowserSource.create(self.gpa, launched) catch {
                 launched.deinit();
+                destroyArena(self.gpa, arena);
                 self.gpa.destroy(cancel);
                 return;
             };
             source = wrapper.source();
         }
         self.login = .{ .req = req, .cancel = cancel, .child = child };
-        const thread = std.Thread.spawn(.{}, loginTask, .{ self.queueRef(), source.?, self.gpa, self.io, req, cancel }) catch {
+        const thread = std.Thread.spawn(.{}, loginTask, .{ self.queueRef(), source.?, arena, self.io, req, cancel }) catch {
             source.?.vtable.deinit(source.?.ctx);
+            destroyArena(self.gpa, arena);
             self.gpa.destroy(cancel);
             self.login = null;
             return;
@@ -1383,18 +1410,13 @@ pub const App = struct {
     fn loginTask(
         queue: *Queue,
         source_value: auth.CookieSource,
-        gpa: Allocator,
+        arena: *Arena,
         io: Io,
         req: u64,
         cancel: *std.atomic.Value(bool),
     ) void {
         var source = source_value;
-        const arena = gpa.create(Arena) catch {
-            source.vtable.deinit(source.ctx);
-            gpa.destroy(cancel);
-            return;
-        };
-        arena.* = .init(gpa);
+        const gpa = arena.child_allocator;
         var d = diag.Diag.init(arena.allocator());
         defer d.deinit();
         if (auth.login(&source, gpa, io, &d, cancel)) |session_value| {
@@ -1714,7 +1736,8 @@ pub const App = struct {
         if (reached_end) self.saveHistory();
         switch (reason) {
             .end_of_file => {
-                if (self.autoplay) {
+                // Поки шукається серія, яку вибрав користувач, автопродовження її не перебиває.
+                if (self.autoplay and self.resolving == null) {
                     if (playback.target.next()) |next_target| {
                         if (util.fmt(self.gpa, "Далі: {s}", .{next_target.episode().title})) |text| {
                             self.infoOwned(text);
@@ -1724,7 +1747,7 @@ pub const App = struct {
                         return;
                     }
                 }
-                self.info("Перегляд завершено");
+                if (self.resolving == null) self.info("Перегляд завершено");
             },
             .quit, .none => self.info("Плеєр закрито"),
             .other => {
@@ -2207,7 +2230,7 @@ test "скасований вхід ігнорується без помилки
     const gpa = testing.allocator;
     const s = try site.Site.create(gpa, io, null);
     const p = try player.Player.init(gpa, io, "/bin/true");
-    const app = try App.create(gpa, io, s, p, null);
+    const app = try App.create(gpa, io, s, p, null, .{ .gpa = gpa, .io = io });
     const queue = app.queue;
     defer {
         queue.deinit();
@@ -2235,7 +2258,7 @@ test "onStream не губить StreamOutcome при помилці запус�
     const gpa = testing.allocator;
     const s = try site.Site.create(gpa, io, null);
     const p = try player.Player.init(gpa, io, "/nonexistent-player-xyz-123");
-    const app = try App.create(gpa, io, s, p, null);
+    const app = try App.create(gpa, io, s, p, null, .{ .gpa = gpa, .io = io });
     const queue = app.queue;
     defer {
         queue.deinit();

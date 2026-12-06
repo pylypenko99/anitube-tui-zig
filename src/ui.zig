@@ -126,7 +126,7 @@ fn drawCatalog(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Allo
     var list_area = area;
     var info_area: tui.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     if (area.w >= 90) {
-        const left_w = area.w * 55 / 100;
+        const left_w: u16 = @intCast(@as(u32, area.w) * 55 / 100);
         list_area = .{ .x = area.x, .y = area.y, .w = left_w, .h = area.h };
         info_area = .{ .x = area.x + left_w, .y = area.y, .w = area.w - left_w, .h = area.h };
     }
@@ -228,7 +228,7 @@ fn drawAnime(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Alloca
     var lists_area = area;
     var info_area: tui.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     if (area.h >= 18) {
-        const top_h = area.h * 55 / 100;
+        const top_h: u16 = @intCast(@as(u32, area.h) * 55 / 100);
         lists_area = .{ .x = area.x, .y = area.y, .w = area.w, .h = top_h };
         info_area = .{ .x = area.x, .y = area.y + top_h, .w = area.w, .h = area.h - top_h };
     }
@@ -256,7 +256,7 @@ fn drawAnime(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Alloca
             }
         }
     } else {
-        const left_w = lists_area.w * 55 / 100;
+        const left_w: u16 = @intCast(@as(u32, lists_area.w) * 55 / 100);
         const groups_area = tui.Rect{ .x = lists_area.x, .y = lists_area.y, .w = left_w, .h = lists_area.h };
         const episodes_area = tui.Rect{
             .x = lists_area.x + left_w,
