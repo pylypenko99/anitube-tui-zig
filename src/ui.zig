@@ -19,7 +19,7 @@ const Screen = app.Screen;
 
 const ACCENT: tui.Style = .{ .fg = .cyan };
 const LABEL: tui.Style = .{ .fg = .yellow };
-const DIM: tui.Style = .{ .fg = .bright_black };
+const DIM: tui.Style = .{ .dim = true };
 const SELECTED: tui.Style = .{ .reversed = true };
 const RED: tui.Style = .{ .fg = .red };
 const GREEN: tui.Style = .{ .fg = .green };
@@ -105,14 +105,14 @@ fn drawHeader(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Alloc
     x += put(screen, x, area.y, sourceTitle(app_state, alloc), .{});
     if (app_state.screen == .anime) {
         if (app_state.anime) |*view| {
-            x += put(screen, x, area.y, " › ", DIM);
+            x += put(screen, x, area.y, " › ", .{});
             _ = screen.textTruncated(x, area.y, view.title(), area.right() -| x, BOLD);
         }
     }
     if (right.len > 0) {
         const w: u16 = @intCast(width.strWidth(right, area.w));
         if (w > 0 and w < area.w) {
-            _ = putTrunc(screen, area.right() - w, area.y, right, w, DIM);
+            _ = putTrunc(screen, area.right() - w, area.y, right, w, .{});
         }
     }
 }
@@ -158,7 +158,7 @@ fn drawCatalog(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Allo
         }
         if (catalog.loading) {
             if (alloc.alloc(Seg, 1)) |row| {
-                row[0] = .{ .s = "  завантаження…", .style = DIM };
+                row[0] = .{ .s = "  завантаження…", .style = .{} };
                 extra.append(alloc, row) catch {};
             } else |_| {}
         } else if (catalog.error_text) |err| {
@@ -374,7 +374,7 @@ fn drawKeys(screen: *tui.Screen, area: tui.Rect, app_state: *App) void {
         x += putTrunc(screen, x, area.y, key_text, area.right() -| x, .{ .fg = .cyan, .bold = true });
         var action_buf: [128]u8 = undefined;
         const action_text = std.fmt.bufPrint(&action_buf, " {s} ", .{hint.action}) catch break;
-        x += putTrunc(screen, x, area.y, action_text, area.right() -| x, DIM);
+        x += putTrunc(screen, x, area.y, action_text, area.right() -| x, .{});
     }
 }
 
@@ -511,7 +511,7 @@ fn historyRows(app_state: *App, alloc: Allocator) []const []const Seg {
         const row = alloc.alloc(Seg, 1) catch return rows.items;
         row[0] = .{
             .s = "Поки порожньо: тут з'явиться аніме, яке ви почнете дивитися",
-            .style = DIM,
+            .style = .{},
         };
         rows.append(alloc, row) catch {};
         return rows.items;
@@ -618,7 +618,7 @@ fn drawListRowsStyled(
                     .fg = seg.style.fg,
                     .bg = seg.style.bg,
                     .bold = seg.style.bold or !focused,
-                    .dim = seg.style.dim,
+                    .dim = if (focused) false else seg.style.dim,
                     .reversed = focused,
                 };
             }
