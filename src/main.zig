@@ -73,7 +73,7 @@ pub fn main(init: std.process.Init) !void {
         fail("Не вистачило пам'яті", 1);
 
     var terminal = tui.Terminal.init(io) catch {
-        std.debug.print("Не вдалося підготувати термінал", .{});
+        std.debug.print("Не вдалося підготувати термінал\n", .{});
         app.deinit();
         std.process.exit(1);
     };

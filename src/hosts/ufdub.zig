@@ -23,7 +23,7 @@ pub fn episodes(d: *diag.Diag, client: *http.Client, embed: []const u8, alloc: A
 pub fn resolve(d: *diag.Diag, client: *http.Client, embed: []const u8, alloc: Allocator) Error!types.Stream {
     // Адреси VIDEOS.php віддають відео самі (302 на Dropbox) — їх не чіпаємо.
     if (util.contains(embed, "VIDEOS.php")) {
-        return .{ .url = embed };
+        return .{ .url = try alloc.dupe(u8, embed) };
     }
     const list = try episodes(d, client, embed, alloc);
     if (list.len == 0) return d.set("у цьому плеєрі немає серій", .{});
@@ -42,7 +42,10 @@ pub fn parseHtml(alloc: Allocator, html: []const u8) Allocator.Error!?[]const ty
     while (util.startsWith(util.trimStart(rest), "[")) {
         const item = arrayItem(util.trimStart(rest)) orelse break;
         if (util.eql(item.kind, "mp4")) {
-            try items.append(alloc, .{ .title = item.title, .url = item.url });
+            try items.append(alloc, .{
+                .title = try alloc.dupe(u8, item.title),
+                .url = try alloc.dupe(u8, item.url),
+            });
         }
         rest = item.tail;
         if (util.startsWith(util.trimStart(rest), ",")) {
@@ -105,4 +108,19 @@ test "short series entry is ignored" {
     defer arena.deinit();
     const list = try parseHtml(arena.allocator(), "var a = [['Назва','mp4'],['Інша','mp4','https://x/1']];");
     try std.testing.expectEqual(@as(usize, 0), list.?.len);
+}
+
+test "episodes outlive html buffer" {
+    const a = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const copy = try a.dupe(u8, fixtures.ufdub);
+    const list = (try parseHtml(arena.allocator(), copy)).?;
+    @memset(copy, 'x');
+    a.free(copy);
+    try std.testing.expectEqualStrings("Серія 1", list[0].title);
+    try std.testing.expectEqualStrings(
+        "https://ufdub.com/video/VIDEOS.php?ID=2281&TAB=Основа&Seriya=Серія 1&POS=1",
+        list[0].url,
+    );
 }

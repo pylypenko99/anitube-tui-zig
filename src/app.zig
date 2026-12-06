@@ -317,7 +317,7 @@ const Msg = union(enum) {
     progress: struct { id: u64, progress: player.Progress },
     exited: struct { id: u64, reason: ExitReason, last_line: [256]u8, last_line_len: usize },
     failed: *Failed,
-    login: struct { req: u64, arena: *Arena, session: ?auth.Session, error_text: ?[]const u8 },
+    login: struct { req: u64, arena: *Arena, session: ?auth.Session, error_text: ?[]const u8, cancel: *std.atomic.Value(bool) },
 };
 
 /// Черга повідомлень від фонових завдань (заміна `mpsc`).
@@ -403,6 +403,7 @@ fn discardMsg(msg: Msg) void {
         .login => |payload| {
             var maybe_session = payload.session;
             if (maybe_session) |*s| s.deinit(payload.arena.child_allocator);
+            payload.arena.child_allocator.destroy(payload.cancel);
             destroyArena(payload.arena.child_allocator, payload.arena);
         },
         .progress, .exited => {},
@@ -1207,8 +1208,11 @@ pub const App = struct {
         };
         const id = self.nextReq();
         if (child.stdout) |stdout| {
-            const thread = std.Thread.spawn(.{}, watchPlayer, .{ id, stdout, self.queueRef(), self.io, self.gpa }) catch null;
-            if (thread) |t| t.detach();
+            if (std.Thread.spawn(.{}, watchPlayer, .{ id, stdout, self.queueRef(), self.io, self.gpa })) |t| {
+                // watchPlayer стає єдиним власником stdout і закриває його на EOF.
+                child.stdout = null;
+                t.detach();
+            } else |_| {}
         }
         self.hist.started(
             target.anime_url,
@@ -1218,7 +1222,6 @@ pub const App = struct {
             target.episodes.len,
         ) catch {
             child.kill(self.io);
-            if (child.wait(self.io)) |_| {} else |_| {}
             self.gpa.destroy(child);
             self.gpa.free(title);
             target.deinit();
@@ -1246,7 +1249,6 @@ pub const App = struct {
         self.playback = null;
         recordHistory(&self.hist, playback.target, playback.progress, false);
         playback.child.kill(self.io);
-        if (playback.child.wait(self.io)) |_| {} else |_| {}
         self.gpa.destroy(playback.child);
         playback.target.deinit();
     }
@@ -1324,7 +1326,7 @@ pub const App = struct {
         if (self.loginPending()) {
             self.info("Браузер уже чекає на вхід: Esc — скасувати");
         } else if (self.session() != null) {
-            self.popup = .{ .account = .{} };
+            self.popup = .{ .account = .{ .selected = 0 } };
         } else {
             self.startLogin();
         }
@@ -1389,6 +1391,7 @@ pub const App = struct {
         var source = source_value;
         const arena = gpa.create(Arena) catch {
             source.vtable.deinit(source.ctx);
+            gpa.destroy(cancel);
             return;
         };
         arena.* = .init(gpa);
@@ -1398,16 +1401,17 @@ pub const App = struct {
             // Спершу закрити тимчасове вікно і прибрати профіль, лише потім
             // повідомити: на це повідомлення чекає вихід із програми.
             source.vtable.deinit(source.ctx);
-            queue.push(.{ .login = .{ .req = req, .arena = arena, .session = session_value, .error_text = null } });
+            queue.push(.{ .login = .{ .req = req, .arena = arena, .session = session_value, .error_text = null, .cancel = cancel } });
         } else |_| {
             source.vtable.deinit(source.ctx);
             const text = arena.allocator().dupe(u8, d.message()) catch "";
-            queue.push(.{ .login = .{ .req = req, .arena = arena, .session = null, .error_text = text } });
+            queue.push(.{ .login = .{ .req = req, .arena = arena, .session = null, .error_text = text, .cancel = cancel } });
         }
     }
 
-    fn onLogin(self: *App, req: u64, arena: *Arena, result: ?auth.Session, error_text: ?[]const u8) void {
-        // Скасований вхід ігноруємо: про нього вже сказано.
+    fn onLogin(self: *App, req: u64, arena: *Arena, result: ?auth.Session, error_text: ?[]const u8, cancel: *std.atomic.Value(bool)) void {
+        defer self.gpa.destroy(cancel);
+        // Скасований або застарілий вхід ігноруємо: про нього вже сказано.
         var maybe_result = result;
         const login = self.login orelse {
             if (maybe_result) |*s| s.deinit(self.gpa);
@@ -1420,7 +1424,11 @@ pub const App = struct {
             return;
         }
         self.login = null;
-        self.gpa.destroy(login.cancel);
+        if (login.cancelled) {
+            if (maybe_result) |*s| s.deinit(self.gpa);
+            destroyArena(self.gpa, arena);
+            return;
+        }
         if (maybe_result) |result_session| {
             var session_value = result_session;
             const name = self.gpa.dupe(u8, session_value.label()) catch {
@@ -1454,19 +1462,12 @@ pub const App = struct {
         const shared = if (session_ptr) |s| s.shared else false;
         if (session_ptr) |s| {
             if (!s.shared) {
-                // Копія сесії в арені завдання: сайт щойно забуде її в стані.
-                if (self.gpa.create(Arena)) |arena| {
-                    arena.* = .init(self.gpa);
-                    if (copySession(arena.allocator(), s)) |copy| {
-                        if (std.Thread.spawn(.{}, logoutTask, .{ copy, self.gpa, self.io })) |thread| {
-                            thread.detach();
-                        } else |_| {
-                            var c = copy;
-                            c.deinit(self.gpa);
-                            destroyArena(self.gpa, arena);
-                        }
+                if (copySession(self.gpa, s)) |copy| {
+                    if (std.Thread.spawn(.{}, logoutTask, .{ copy, self.gpa, self.io })) |thread| {
+                        thread.detach();
                     } else |_| {
-                        destroyArena(self.gpa, arena);
+                        var c = copy;
+                        c.deinit(self.gpa);
                     }
                 } else |_| {}
             }
@@ -1526,7 +1527,7 @@ pub const App = struct {
         if (!waits) return;
         const deadline = Io.Clock.Timestamp.fromNow(self.io, .{ .raw = LOGIN_QUIT_WAIT, .clock = .awake });
         while (self.login != null) {
-            const remaining = deadline.durationTo(Io.Clock.Timestamp.now(self.io, .awake));
+            const remaining = Io.Clock.Timestamp.now(self.io, .awake).durationTo(deadline);
             if (remaining.raw.nanoseconds <= 0) break;
             const msg = self.queue.popTimed(remaining.raw) orelse break;
             if (msg == .login and msg.login.req == req) {
@@ -1556,7 +1557,7 @@ pub const App = struct {
                 destroyArena(gpa, failed.arena);
                 gpa.destroy(failed);
             },
-            .login => |payload| self.onLogin(payload.req, payload.arena, payload.session, payload.error_text),
+            .login => |payload| self.onLogin(payload.req, payload.arena, payload.session, payload.error_text, payload.cancel),
         }
     }
 
@@ -1681,7 +1682,11 @@ pub const App = struct {
         self.resolving = null;
         if (outcome.stream) |*stream| {
             // Володіння переходить у launch: арену нищить він (у разі невдачі — там само).
-            self.launch(outcome.target, stream, outcome.arena);
+            const target = outcome.target;
+            const stream_val = stream.*;
+            const outcome_arena = outcome.arena;
+            self.gpa.destroy(outcome);
+            self.launch(target, &stream_val, outcome_arena);
             return;
         }
         const title = outcome.target.title(self.frame.allocator()) catch "";
@@ -1855,6 +1860,7 @@ fn copySession(alloc: Allocator, session: *const auth.Session) Allocator.Error!a
 
 /// Читає вивід mpv: прогрес і причина завершення (`Exiting... (End of file)`).
 fn watchPlayer(id: u64, stdout: Io.File, queue: *Queue, io: Io, gpa: Allocator) void {
+    defer stdout.close(io);
     var acc: std.ArrayList(u8) = .empty;
     defer acc.deinit(gpa);
     var reason: ExitReason = .none;
@@ -1867,32 +1873,60 @@ fn watchPlayer(id: u64, stdout: Io.File, queue: *Queue, io: Io, gpa: Allocator) 
         const n = stdout.readStreaming(io, &.{&chunk}) catch break;
         if (n == 0) break;
         acc.appendSlice(gpa, chunk[0..n]) catch break;
-        // Обробляємо завершені рядки; хвіст без '\n' лишається на потім.
-        var start: usize = 0;
-        while (std.mem.indexOfScalarPos(u8, acc.items, start, '\n')) |newline| {
-            handleLine(
-                acc.items[start..newline],
-                id,
-                queue,
-                &reason,
-                &last_line,
-                &last_line_len,
-                &shown,
-                &shown_len,
-            );
-            start = newline + 1;
-        }
-        if (start > 0) {
-            std.mem.copyForwards(u8, acc.items[0 .. acc.items.len - start], acc.items[start..]);
-            acc.shrinkRetainingCapacity(acc.items.len - start);
-        }
+        consumePlayerLines(&acc, id, queue, &reason, &last_line, &last_line_len, &shown, &shown_len, false);
     }
+    consumePlayerLines(&acc, id, queue, &reason, &last_line, &last_line_len, &shown, &shown_len, true);
     queue.push(.{ .exited = .{
         .id = id,
         .reason = reason,
         .last_line = last_line,
         .last_line_len = last_line_len,
     } });
+}
+
+fn consumePlayerLines(
+    acc: *std.ArrayList(u8),
+    id: u64,
+    queue: *Queue,
+    reason: *ExitReason,
+    last_line: *[256]u8,
+    last_line_len: *usize,
+    shown: *[128]u8,
+    shown_len: *usize,
+    flush_tail: bool,
+) void {
+    // Обробляємо завершені рядки (mpv оновлює прогрес через `\r`); хвіст без роздільника лишається на потім.
+    var start: usize = 0;
+    while (std.mem.indexOfAnyPos(u8, acc.items, start, "\r\n")) |sep| {
+        handleLine(
+            acc.items[start..sep],
+            id,
+            queue,
+            reason,
+            last_line,
+            last_line_len,
+            shown,
+            shown_len,
+        );
+        start = sep + 1;
+    }
+    if (flush_tail and start < acc.items.len) {
+        handleLine(
+            acc.items[start..],
+            id,
+            queue,
+            reason,
+            last_line,
+            last_line_len,
+            shown,
+            shown_len,
+        );
+        start = acc.items.len;
+    }
+    if (start > 0) {
+        std.mem.copyForwards(u8, acc.items[0 .. acc.items.len - start], acc.items[start..]);
+        acc.shrinkRetainingCapacity(acc.items.len - start);
+    }
 }
 
 fn handleLine(
@@ -2140,4 +2174,92 @@ test "читач плеєра: прогрес, причина виходу, ос
     try testing.expectEqual(@as(u64, 3), msg.progress.id);
     try testing.expectEqualStrings("00:00:01 / 00:00:10 (10%)", msg.progress.progress.text());
     try testing.expect(queue.tryPop() == null);
+}
+
+test "читач плеєра: \\r без \\n і хвіст на EOF" {
+    const io = testing.io;
+    const gpa = testing.allocator;
+    var queue: Queue = .{ .gpa = gpa, .io = io };
+    defer queue.deinit();
+    var acc: std.ArrayList(u8) = .empty;
+    defer acc.deinit(gpa);
+    var reason: ExitReason = .none;
+    var last_line: [256]u8 = undefined;
+    var last_line_len: usize = 0;
+    var shown: [128]u8 = undefined;
+    var shown_len: usize = 0;
+
+    try acc.appendSlice(gpa, "AV: 00:00:05 / 00:24:00 (0%)\rAV: 00:00:06");
+    consumePlayerLines(&acc, 11, &queue, &reason, &last_line, &last_line_len, &shown, &shown_len, false);
+    const first = queue.tryPop().?;
+    try testing.expectEqualStrings("00:00:05 / 00:24:00 (0%)", first.progress.progress.text());
+    try testing.expect(queue.tryPop() == null);
+    try testing.expectEqualStrings("AV: 00:00:06", acc.items);
+
+    consumePlayerLines(&acc, 11, &queue, &reason, &last_line, &last_line_len, &shown, &shown_len, true);
+    const tail = queue.tryPop().?;
+    try testing.expectEqualStrings("00:00:06", tail.progress.progress.text());
+    try testing.expectEqual(@as(usize, 0), acc.items.len);
+}
+
+test "скасований вхід ігнорується без помилки та витоків" {
+    const io = testing.io;
+    const gpa = testing.allocator;
+    const s = try site.Site.create(gpa, io, null);
+    const p = try player.Player.init(gpa, io, "/bin/true");
+    const app = try App.create(gpa, io, s, p, null);
+    const queue = app.queue;
+    defer {
+        queue.deinit();
+        gpa.destroy(queue);
+    }
+    defer app.deinit();
+
+    const cancel = try gpa.create(std.atomic.Value(bool));
+    cancel.* = .init(true);
+    app.login = .{ .req = 7, .cancel = cancel, .cancelled = true };
+    app.info("Вхід скасовано");
+
+    const arena = try gpa.create(Arena);
+    arena.* = .init(gpa);
+    app.onLogin(7, arena, null, "помилка", cancel);
+
+    try testing.expect(app.login == null);
+    try testing.expect(app.session() == null);
+    try testing.expect(!app.status.?.is_error);
+    try testing.expectEqualStrings("Вхід скасовано", app.status.?.text);
+}
+
+test "onStream не губить StreamOutcome при помилці запуску" {
+    const io = testing.io;
+    const gpa = testing.allocator;
+    const s = try site.Site.create(gpa, io, null);
+    const p = try player.Player.init(gpa, io, "/nonexistent-player-xyz-123");
+    const app = try App.create(gpa, io, s, p, null);
+    const queue = app.queue;
+    defer {
+        queue.deinit();
+        gpa.destroy(queue);
+    }
+    defer app.deinit();
+
+    const episodes = [_]types.Episode{.{ .title = "1 серія", .url = "https://ashdi.vip/1" }};
+    const path = [_][]const u8{"ПЛЕЄР ASHDI"};
+    const target = try PlayTarget.create(gpa, "Аніме", "https://anitube.in.ua/a.html", 0, &path, &episodes, 0);
+    app.resolving = .{ .req = 5, .target = target, .title = "Аніме — 1 серія" };
+
+    const outcome_arena = try gpa.create(Arena);
+    outcome_arena.* = .init(gpa);
+    const outcome = try gpa.create(StreamOutcome);
+    outcome.* = .{
+        .req = 5,
+        .arena = outcome_arena,
+        .target = target,
+        .stream = .{ .url = try outcome_arena.allocator().dupe(u8, "https://cdn.example/1.m3u8") },
+    };
+    app.onStream(outcome);
+
+    try testing.expect(app.resolving == null);
+    try testing.expect(app.playback == null);
+    try testing.expect(app.status.?.is_error);
 }

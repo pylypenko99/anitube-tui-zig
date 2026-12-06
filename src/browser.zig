@@ -184,9 +184,14 @@ fn processId() u32 {
     };
 }
 
-/// Тимчасовий профіль браузера: `<tmp>/anitube-tui-<pid>`.
+var temp_profiles: std.atomic.Value(u64) = .init(0);
+
+/// Тимчасовий профіль браузера: `<tmp>/anitube-tui-<pid>-<n>`.
 fn tempProfile(gpa: Allocator, io: Io, d: *diag.Diag) Error![]u8 {
-    const name = util.fmt(gpa, "anitube-tui-{d}", .{processId()}) catch return error.OutOfMemory;
+    const name = util.fmt(gpa, "anitube-tui-{d}-{d}", .{
+        processId(),
+        temp_profiles.fetchAdd(1, .monotonic),
+    }) catch return error.OutOfMemory;
     defer gpa.free(name);
     const dir = std.Io.Dir.path.join(gpa, &.{ tempRoot(), name }) catch return error.OutOfMemory;
     errdefer gpa.free(dir);
@@ -563,8 +568,8 @@ fn perform(job: *Job) void {
     job.result = outcome;
     job.done = true;
     const abandoned = job.taken;
-    job.mutex.unlock(io);
     job.cond.signal(io);
+    job.mutex.unlock(io);
     if (abandoned) {
         if (outcome) |parsed| {
             var owned = parsed;

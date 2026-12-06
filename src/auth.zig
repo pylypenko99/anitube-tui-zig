@@ -337,11 +337,15 @@ pub const ProfileSource = struct {
 
     pub fn create(gpa: Allocator, io: Io, program: []const u8, url: []const u8, profile: firefox.Profile) Allocator.Error!*ProfileSource {
         const self = try gpa.create(ProfileSource);
+        errdefer gpa.destroy(self);
+        const prog_copy = try gpa.dupe(u8, program);
+        errdefer gpa.free(prog_copy);
+        const url_copy = try gpa.dupe(u8, url);
         self.* = .{
             .gpa = gpa,
             .io = io,
-            .program = try gpa.dupe(u8, program),
-            .url = try gpa.dupe(u8, url),
+            .program = prog_copy,
+            .url = url_copy,
             .profile = profile,
         };
         return self;
@@ -366,12 +370,12 @@ pub const ProfileSource = struct {
     }
 
     fn changed(ctx: *anyopaque, d: *diag.Diag, alloc: Allocator) Error!?[]types.Cookie {
-        _ = alloc;
         const self: *ProfileSource = @ptrCast(@alignCast(ctx));
         const stamp = self.profile.stamp(self.gpa, self.io);
         if (std.meta.eql(stamp, self.stamp_value)) return null;
+        const cookies = try self.profile.cookies(d, alloc, self.io, types.DOMAIN);
         self.stamp_value = stamp;
-        return @as(?[]types.Cookie, try self.profile.cookies(d, self.gpa, self.io, types.DOMAIN));
+        return @as(?[]types.Cookie, cookies);
     }
 
     fn lost(ctx: *anyopaque) ?[]const u8 {
@@ -429,7 +433,7 @@ pub fn login(
             return d.set("вхід скасовано", .{});
         }
         if (source.lost()) |reason| {
-            if (problem) |p| {
+            if (problem) |*p| {
                 return d.set("{s}; остання відповідь сайту: {s}", .{ reason, message(p) });
             }
             return d.set("{s}", .{reason});
@@ -495,7 +499,7 @@ pub fn login(
     }
 }
 
-fn message(buffer: [256]u8) []const u8 {
+fn message(buffer: *const [256]u8) []const u8 {
     var len: usize = buffer.len;
     while (len > 0 and buffer[len - 1] == 0) len -= 1;
     return buffer[0..len];

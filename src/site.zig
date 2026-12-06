@@ -118,6 +118,8 @@ pub const Site = struct {
     pub fn replaceSession(self: *Site, value: auth.Session) void {
         self.session_mutex.lockUncancelable(self.io);
         defer self.session_mutex.unlock(self.io);
+        self.session_value = null;
+        _ = self.session_arena.reset(.free_all);
         var fresh = auth.Session{};
         fresh.name = self.session_arena.allocator().dupe(u8, value.name) catch "";
         if (value.profile) |p| {
@@ -149,11 +151,13 @@ pub const Site = struct {
         _ = self.session_arena.reset(.free_all);
     }
 
-    fn cookieHeader(self: *Site, alloc: Allocator) Allocator.Error!?http.Header {
+    fn sessionData(self: *Site, alloc: Allocator) Allocator.Error!struct { cookie: ?http.Header, user_agent: ?[]const u8 } {
         self.session_mutex.lockUncancelable(self.io);
         defer self.session_mutex.unlock(self.io);
-        const s = self.session_value orelse return null;
-        return .{ .name = "cookie", .value = try auth.Session.header(alloc, s.cookies) };
+        const s = self.session_value orelse return .{ .cookie = null, .user_agent = null };
+        const cookie: http.Header = .{ .name = "cookie", .value = try auth.Session.header(alloc, s.cookies) };
+        const ua: ?[]const u8 = if (s.user_agent.len > 0) try alloc.dupe(u8, s.user_agent) else null;
+        return .{ .cookie = cookie, .user_agent = ua };
     }
 
     /// Список аніме зі сторінки сайту.
@@ -169,10 +173,11 @@ pub const Site = struct {
                 );
             },
         };
+        const sess = try self.sessionData(alloc);
         var headers: std.ArrayList(http.Header) = .empty;
         defer headers.deinit(alloc);
-        if (try self.cookieHeader(alloc)) |cookie| try headers.append(alloc, cookie);
-        var response = try self.client.get(d, request, headers.items);
+        if (sess.cookie) |cookie| try headers.append(alloc, cookie);
+        var response = try self.client.getWithAgent(d, request, headers.items, sess.user_agent);
         defer response.deinit(self.gpa);
         if (response.status < 200 or response.status >= 300) {
             return hosts.unexpectedStatus(d, response.status);
@@ -183,10 +188,11 @@ pub const Site = struct {
 
     /// Сторінка аніме та дерево серій (озвучка/субтитри → студія → плеєр).
     pub fn anime(self: *Site, d: *diag.Diag, alloc: Allocator, url: []const u8) Error!AnimePage {
+        const sess = try self.sessionData(alloc);
         var headers: std.ArrayList(http.Header) = .empty;
         defer headers.deinit(alloc);
-        if (try self.cookieHeader(alloc)) |cookie| try headers.append(alloc, cookie);
-        var response = try self.client.get(d, url, headers.items);
+        if (sess.cookie) |cookie| try headers.append(alloc, cookie);
+        var response = try self.client.getWithAgent(d, url, headers.items, sess.user_agent);
         defer response.deinit(self.gpa);
         if (response.status < 200 or response.status >= 300) {
             return hosts.unexpectedStatus(d, response.status);
@@ -204,12 +210,13 @@ pub const Site = struct {
             "news_id={s}&xfield=playlist&user_hash={s}",
             .{ news_id, user_hash },
         );
-        var body = try self.client.post(
+        var body = try self.client.postWithAgent(
             d,
             BASE ++ "/engine/ajax/playlists.php",
             headers.items,
             "application/x-www-form-urlencoded",
             form,
+            sess.user_agent,
         );
         defer body.deinit(self.gpa);
         if (body.status < 200 or body.status >= 300) {

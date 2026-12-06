@@ -137,14 +137,15 @@ fn drawCatalog(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Allo
     const inner = boxed(screen, list_area, ACCENT, title_text, count);
 
     if (catalog.items.items.len == 0) {
-        var y = inner.y;
-        if (catalog.error_text) |err| {
-            y += drawErrorParagraph(screen, inner.x, y, inner.w, errorLines(err, alloc));
-        } else if (catalog.loading) {
-            y += put(screen, inner.x, y, "Завантаження…", .{});
-        } else {
-            const notice = catalog.notice orelse "";
-            _ = drawParagraph(screen, inner.x, y, inner.w, wrapText(alloc, notice, inner.w) catch &.{});
+        if (!inner.isEmpty()) {
+            if (catalog.error_text) |err| {
+                _ = drawErrorParagraph(screen, inner, errorLines(err, alloc));
+            } else if (catalog.loading) {
+                _ = putTrunc(screen, inner.x, inner.y, "Завантаження…", inner.w, .{});
+            } else {
+                const notice = catalog.notice orelse "";
+                _ = drawParagraph(screen, inner, wrapText(alloc, notice, @max(inner.w, 1)) catch &.{});
+            }
         }
     } else {
         // Рядки карток: назва, рік · серій, позначка історії.
@@ -238,18 +239,21 @@ fn drawAnime(screen: *tui.Screen, area: tui.Rect, app_state: *App, alloc: Alloca
 
     if (view.loading or view.error_text != null or view.groups.len == 0) {
         const inner = boxed(screen, lists_area, ACCENT, " Серії ", "");
-        var y = inner.y;
-        if (view.error_text) |err| {
-            y += drawErrorParagraph(screen, inner.x, y, inner.w, errorLines(err, alloc));
-        } else if (view.loading) {
-            y += put(screen, inner.x, y, "Завантаження…", .{});
-        } else {
-            y += put(screen, 
-                inner.x,
-                y,
-                "На сторінці немає серій. o — відкрити сторінку в браузері",
-                .{},
-            );
+        if (!inner.isEmpty()) {
+            if (view.error_text) |err| {
+                _ = drawErrorParagraph(screen, inner, errorLines(err, alloc));
+            } else if (view.loading) {
+                _ = putTrunc(screen, inner.x, inner.y, "Завантаження…", inner.w, .{});
+            } else {
+                _ = putTrunc(
+                    screen,
+                    inner.x,
+                    inner.y,
+                    "На сторінці немає серій. o — відкрити сторінку в браузері",
+                    inner.w,
+                    .{},
+                );
+            }
         }
     } else {
         const left_w = lists_area.w * 55 / 100;
@@ -625,23 +629,25 @@ fn drawListRowsStyled(
 }
 
 /// Абзац із переносом слів; повертає кількість зайнятих рядків.
-fn drawParagraph(screen: *tui.Screen, x: u16, y: u16, max_w: u16, lines: []const []const u8) u16 {
-    var row = y;
+fn drawParagraph(screen: *tui.Screen, area: tui.Rect, lines: []const []const u8) u16 {
+    var row = area.y;
     for (lines) |line| {
-        _ = screen.textTruncated(x, row, line, max_w, .{});
+        if (row >= area.bottom()) break;
+        _ = screen.textTruncated(area.x, row, line, area.w, .{});
         row += 1;
     }
-    return row - y;
+    return row - area.y;
 }
 
 /// Повідомлення про помилку: перший рядок — червоний, підказка — звичайна.
-fn drawErrorParagraph(screen: *tui.Screen, x: u16, y: u16, max_w: u16, lines: []const []const u8) u16 {
-    var row = y;
+fn drawErrorParagraph(screen: *tui.Screen, area: tui.Rect, lines: []const []const u8) u16 {
+    var row = area.y;
     for (lines, 0..) |line, i| {
-        _ = screen.textTruncated(x, row, line, max_w, if (i == 0) RED else .{});
+        if (row >= area.bottom()) break;
+        _ = screen.textTruncated(area.x, row, line, area.w, if (i == 0) RED else .{});
         row += 1;
     }
-    return row - y;
+    return row - area.y;
 }
 
 fn drawParagraphClipped(screen: *tui.Screen, inner: tui.Rect, lines: []const []const Seg) void {

@@ -428,8 +428,10 @@ test "the most recently used profile wins" {
 
     const old = try testScratch(a, io, "old");
     defer a.free(old);
+    defer std.Io.Dir.cwd().deleteTree(io, old) catch {};
     const used = try testScratch(a, io, "used");
     defer a.free(used);
+    defer std.Io.Dir.cwd().deleteTree(io, used) catch {};
     for ([_][]const u8{ old, used }) |dir| {
         const db_path = try std.Io.Dir.path.join(a, &.{ dir, "cookies.sqlite" });
         defer a.free(db_path);
@@ -452,6 +454,7 @@ test "the most recently used profile wins" {
 
     const empty = try testScratch(a, io, "none");
     defer a.free(empty);
+    defer std.Io.Dir.cwd().deleteTree(io, empty) catch {};
     try testing.expect(newest(a, io, &.{.{ .dir = empty }}) == null);
 }
 
@@ -464,6 +467,7 @@ test "stamp follows cookie writes" {
 
     const dir = try testScratch(a, io, "stamp");
     defer a.free(dir);
+    defer std.Io.Dir.cwd().deleteTree(io, dir) catch {};
     const db_path = try std.Io.Dir.path.join(a, &.{ dir, "cookies.sqlite" });
     defer a.free(db_path);
     const wal_path = try std.Io.Dir.path.join(a, &.{ dir, "cookies.sqlite-wal" });
@@ -496,6 +500,7 @@ test "stamp follows cookie writes" {
     // Порожній профіль: бази немає — і сліда немає.
     const empty = try testScratch(a, io, "empty");
     defer a.free(empty);
+    defer std.Io.Dir.cwd().deleteTree(io, empty) catch {};
     try testing.expect((Profile{ .dir = empty }).stamp(a, io) == null);
 }
 
@@ -508,6 +513,7 @@ test "cookies are read while Firefox holds the database" {
 
     const dir = try testScratch(a, io, "wal");
     defer a.free(dir);
+    defer std.Io.Dir.cwd().deleteTree(io, dir) catch {};
     const db_path = try std.Io.Dir.path.join(a, &.{ dir, "cookies.sqlite" });
     defer a.free(db_path);
     const wal_path = try std.Io.Dir.path.join(a, &.{ dir, "cookies.sqlite-wal" });

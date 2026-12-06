@@ -75,11 +75,24 @@ pub fn isWide(cp: u21) bool {
 /// Ширина рядка в клітинках; кінець у межах `limit` (решта не рахується).
 pub fn strWidth(s: []const u8, limit: usize) usize {
     var total: usize = 0;
-    var it = std.unicode.Utf8View.initUnchecked(s).iterator();
-    while (it.nextCodepoint()) |cp| {
+    var i: usize = 0;
+    while (i < s.len) {
+        var n: usize = 1;
+        var cp: u21 = 0xFFFD;
+        const seq = std.unicode.utf8ByteSequenceLength(s[i]) catch 0;
+        if (seq != 0 and i + seq <= s.len) {
+            if (std.unicode.utf8Decode(s[i .. i + seq])) |good| {
+                cp = good;
+                n = seq;
+            } else |_| {
+                cp = 0xFFFD;
+                n = 1;
+            }
+        }
         const w = charWidth(cp);
         if (total + w > limit) break;
         total += w;
+        i += n;
     }
     return total;
 }
@@ -97,4 +110,5 @@ test "widths follow the terminal" {
     try std.testing.expectEqual(@as(usize, 9), strWidth("Багряна ✓", 100));
     try std.testing.expectEqual(@as(usize, 5), strWidth("Багряна ✓", 5));
     try std.testing.expectEqual(@as(usize, 4), strWidth("日本語", 4));
+    try std.testing.expectEqual(@as(usize, 3), strWidth("\xFFa\x80", 100));
 }

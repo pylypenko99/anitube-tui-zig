@@ -164,6 +164,7 @@ pub const History = struct {
 
     pub fn load(gpa: Allocator, io: Io) Allocator.Error!History {
         const path = (try historyPath(gpa)) orelse return .{ .gpa = gpa, .io = io };
+        defer gpa.free(path);
         return openPath(gpa, io, path);
     }
 
@@ -378,17 +379,20 @@ fn decode(gpa: Allocator, text: []const u8) Allocator.Error!std.ArrayList(Entry)
         const stored_title = jsonx.str(jsonx.get(item, "title")) orelse "";
         var entry: Entry = .{
             .url = try gpa.dupe(u8, url),
-            .title = try gpa.dupe(u8, if (stored_title.len > 0) stored_title else url),
-            .updated = jsonx.uint(jsonx.get(item, "updated")) orelse 0,
-            .total = jsonx.uint(jsonx.get(item, "total")) orelse 0,
-            .at = .{
-                .title = try gpa.dupe(u8, resume_title),
-                .url = try gpa.dupe(u8, jsonx.str(jsonx.get(resume_value, "url")) orelse ""),
-                .position = finite(jsonx.float(jsonx.get(resume_value, "position"))),
-                .duration = finite(jsonx.float(jsonx.get(resume_value, "duration"))),
-            },
         };
+        errdefer entry.deinit(gpa);
+        entry.title = try gpa.dupe(u8, if (stored_title.len > 0) stored_title else url);
+        entry.updated = jsonx.uint(jsonx.get(item, "updated")) orelse 0;
+        entry.total = jsonx.uint(jsonx.get(item, "total")) orelse 0;
+        entry.at.title = try gpa.dupe(u8, resume_title);
+        entry.at.url = try gpa.dupe(u8, jsonx.str(jsonx.get(resume_value, "url")) orelse "");
+        entry.at.position = finite(jsonx.float(jsonx.get(resume_value, "position")));
+        entry.at.duration = finite(jsonx.float(jsonx.get(resume_value, "duration")));
         var group: std.ArrayList([]const u8) = .empty;
+        errdefer {
+            for (group.items) |g| gpa.free(g);
+            group.deinit(gpa);
+        }
         for (jsonx.array(jsonx.get(item, "group"))) |g| {
             if (jsonx.str(g)) |s| try group.append(gpa, try gpa.dupe(u8, s));
         }

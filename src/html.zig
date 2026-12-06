@@ -408,8 +408,7 @@ const Tokenizer = struct {
         }
         if (pos + 1 < html.len and html[pos + 1] == '!') {
             // DOCTYPE чи CDATA — до `>`.
-            const end = util.indexOf(html[pos..], ">") orelse html.len - pos;
-            self.pos = pos + end + 1;
+            self.pos = if (util.indexOf(html[pos..], ">")) |end| pos + end + 1 else html.len;
             return;
         }
         if (pos + 1 < html.len and html[pos + 1] == '/') {
@@ -508,7 +507,7 @@ const Tokenizer = struct {
         var i = self.stack.items.len;
         while (i > 1) {
             i -= 1;
-            if (util.eql(self.stack.items[i].name, name)) {
+            if (util.eqlIgnoreCase(self.stack.items[i].name, name)) {
                 self.stack.shrinkRetainingCapacity(i);
                 return;
             }
@@ -673,4 +672,13 @@ test "catalog fixture yields story cards" {
         if (util.eql(try link.textContent(a), "Наступна")) found = true;
     }
     try std.testing.expect(found);
+}
+
+test "uppercase closing tags close elements" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const doc = try Document.parse(a, "<!DOCTYPE html><div class=\"a\"><span>x</SPAN></DIV><b>y</b>");
+    try std.testing.expectEqual(@as(usize, 0), (try doc.select(a, "div b")).len);
+    try std.testing.expectEqual(@as(usize, 1), (try doc.select(a, "b")).len);
 }

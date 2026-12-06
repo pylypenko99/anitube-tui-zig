@@ -86,16 +86,28 @@ pub const Client = struct {
     }
 
     pub fn get(self: *Client, d: *diag.Diag, url: []const u8, headers: []const Header) Error!Response {
-        return self.send(d, .GET, url, headers, null, "");
+        return self.sendOpts(d, .GET, url, headers, null, "", null);
+    }
+
+    pub fn getWithAgent(self: *Client, d: *diag.Diag, url: []const u8, headers: []const Header, user_agent_override: ?[]const u8) Error!Response {
+        return self.sendOpts(d, .GET, url, headers, null, "", user_agent_override);
     }
 
     pub fn post(self: *Client, d: *diag.Diag, url: []const u8, headers: []const Header, content_type: []const u8, body: []const u8) Error!Response {
-        return self.send(d, .POST, url, headers, content_type, body);
+        return self.sendOpts(d, .POST, url, headers, content_type, body, null);
+    }
+
+    pub fn postWithAgent(self: *Client, d: *diag.Diag, url: []const u8, headers: []const Header, content_type: []const u8, body: []const u8, user_agent_override: ?[]const u8) Error!Response {
+        return self.sendOpts(d, .POST, url, headers, content_type, body, user_agent_override);
     }
 
     /// Запит із повним тілом відповіді в пам'яті.
     pub fn send(self: *Client, d: *diag.Diag, method: std.http.Method, url: []const u8, headers: []const Header, content_type: ?[]const u8, payload: []const u8) Error!Response {
-        const job = try self.newJob(method, url, headers, content_type, payload, null);
+        return self.sendOpts(d, method, url, headers, content_type, payload, null);
+    }
+
+    fn sendOpts(self: *Client, d: *diag.Diag, method: std.http.Method, url: []const u8, headers: []const Header, content_type: ?[]const u8, payload: []const u8, user_agent_override: ?[]const u8) Error!Response {
+        const job = try self.newJob(method, url, headers, content_type, payload, null, user_agent_override);
         const th = std.Thread.spawn(.{}, perform, .{job}) catch |err| {
             job.destroy();
             return d.set("не вдалося почати запит: {s}", .{@errorName(err)});
@@ -107,7 +119,7 @@ pub const Client = struct {
     /// Тіло відповіді передається шматками `sink` (міні-проксі MEGA); без тайм-ауту:
     /// mpv читає потік, поки триває серія.
     pub fn stream(self: *Client, d: *diag.Diag, method: std.http.Method, url: []const u8, headers: []const Header, ctx: *anyopaque, sink: *const fn (ctx: *anyopaque, chunk: []const u8) anyerror!void) Error!void {
-        const job = try self.newJob(method, url, headers, null, "", .{ .ctx = ctx, .write = sink });
+        const job = try self.newJob(method, url, headers, null, "", .{ .ctx = ctx, .write = sink }, null);
         const th = std.Thread.spawn(.{}, perform, .{job}) catch |err| {
             job.destroy();
             return d.set("не вдалося почати запит: {s}", .{@errorName(err)});
@@ -127,13 +139,14 @@ pub const Client = struct {
         content_type: ?[]const u8,
         payload: []const u8,
         sink: ?Sink,
+        user_agent_override: ?[]const u8,
     ) Allocator.Error!*Job {
         const gpa = self.gpa;
         const url_copy = try gpa.dupe(u8, url);
         errdefer gpa.free(url_copy);
         const payload_copy = try gpa.dupe(u8, payload);
         errdefer gpa.free(payload_copy);
-        const agent_copy = try gpa.dupe(u8, self.user_agent);
+        const agent_copy = try gpa.dupe(u8, user_agent_override orelse self.user_agent);
         errdefer gpa.free(agent_copy);
         const type_copy: ?[]u8 = if (content_type) |ct| try gpa.dupe(u8, ct) else null;
         errdefer if (type_copy) |ct| gpa.free(ct);
@@ -205,9 +218,10 @@ pub fn networkMessage(err: anyerror) []const u8 {
         "ConnectionReset",         "NotOpenForReading",     "EndOfStream",         "WouldBlock",
         "SocketNotConnected",      "AddressInUse",          "ProcessFdQuotaExceeded", "SystemFdQuotaExceeded",
         "Unexpected",              "Unanticipated",         "OperationAborted",    "InputOutput",
-        "IsDir",                   "NotSupported",          "OutOfMemory",
+        "IsDir",                   "NotSupported",          "OutOfMemory",         "ReadFailed",
     };
     for (connection) |c| if (std.mem.eql(u8, c, name)) return "немає з'єднання з сайтом";
+    if (std.mem.eql(u8, name, "UnexpectedStatus")) return "помилка відповіді сервера";
     if (util.contains(name, "Tls") or util.contains(name, "Certificate")) {
         return "помилка захищеного з'єднання";
     }
@@ -329,17 +343,26 @@ fn doRequest(job: *Job) anyerror!Response {
     const content_type: ?[]const u8 = if (response.head.content_type) |ct| try gpa.dupe(u8, ct) else null;
     errdefer if (content_type) |ct| gpa.free(ct);
 
+    if (job.sink != null and (status < 200 or status >= 300)) {
+        return error.UnexpectedStatus;
+    }
+
     var transfer_buffer: [16384]u8 = undefined;
     const reader = response.reader(&transfer_buffer);
     if (job.sink) |sink| {
         var chunk: [64 * 1024]u8 = undefined;
         while (true) {
-            const n = try reader.readSliceShort(&chunk);
+            const n = reader.readSliceShort(&chunk) catch |err| switch (err) {
+                error.ReadFailed => return response.bodyErr() orelse error.ReadFailed,
+            };
             if (n == 0) break;
             try sink.write(sink.ctx, chunk[0..n]);
         }
         return .{ .status = status, .content_type = content_type, .body = try gpa.alloc(u8, 0) };
     }
-    const body = try reader.allocRemaining(gpa, .limited(job.max_body));
+    const body = reader.allocRemaining(gpa, .limited(job.max_body)) catch |err| switch (err) {
+        error.ReadFailed => return response.bodyErr() orelse error.ReadFailed,
+        else => return err,
+    };
     return .{ .status = status, .content_type = content_type, .body = body };
 }

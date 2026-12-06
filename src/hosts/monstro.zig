@@ -39,7 +39,7 @@ pub fn parseHtml(alloc: Allocator, html: []const u8) Allocator.Error!?types.Stre
     const file = parse.jsString(config, "file") orelse return null;
     const list = try hosts.playerjsList(alloc, file);
     const url = hosts.bestQuality(list) orelse return null;
-    return types.Stream{ .url = url };
+    return types.Stream{ .url = try alloc.dupe(u8, url) };
 }
 
 const fixtures = @import("fixtures");
@@ -56,5 +56,19 @@ test "best quality is chosen" {
     try std.testing.expectEqualStrings(
         "https://www.secvideo1.online/get_file/11/ae8a4366103d3587d93c9d2d746c321e4c7324111d/696000/696756/696756.mp4/",
         stream.?.url,
+    );
+}
+
+test "stream url outlives html buffer" {
+    const a = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const copy = try a.dupe(u8, fixtures.secvideo);
+    const stream = (try parseHtml(arena.allocator(), copy)).?;
+    @memset(copy, 'x');
+    a.free(copy);
+    try std.testing.expectEqualStrings(
+        "https://www.secvideo1.online/get_file/11/ae8a4366103d3587d93c9d2d746c321e4c7324111d/696000/696756/696756.mp4/",
+        stream.url,
     );
 }

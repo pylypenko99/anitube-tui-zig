@@ -100,6 +100,9 @@ pub fn resolve(d: *diag.Diag, client: *http.Client, embed: []const u8, alloc: Al
     const body = try util.fmt(alloc, "[{{\"a\":\"g\",\"g\":1,\"ssl\":2,\"p\":\"{s}\"}}]", .{parsed.handle});
     var response = try client.post(d, api_url, &.{}, "application/json", body);
     defer response.deinit(client.gpa);
+    if (response.status < 200 or response.status >= 300) {
+        return @import("../hosts.zig").unexpectedStatus(d, response.status);
+    }
     const downloaded = try download(d, alloc, response.body);
     const proxy = try ensureProxy(client.io, client.gpa, d);
     return .{ .url = try proxy.add(alloc, downloaded.url, downloaded.size, parsed.key) };
@@ -152,7 +155,9 @@ const Proxy = struct {
     fn add(self: *Proxy, alloc: Allocator, url: []const u8, size: u64, key: FileKey) Allocator.Error![]const u8 {
         const file = try self.gpa.create(File);
         errdefer self.gpa.destroy(file);
-        file.* = .{ .url = try self.gpa.dupe(u8, url), .size = size, .key = key };
+        const url_copy = try self.gpa.dupe(u8, url);
+        errdefer self.gpa.free(url_copy);
+        file.* = .{ .url = url_copy, .size = size, .key = key };
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         try self.files.append(self.gpa, file);
@@ -318,7 +323,7 @@ const StreamState = struct {
 fn streamChunk(context: *anyopaque, chunk: []const u8) anyerror!void {
     const state: *StreamState = @ptrCast(@alignCast(context));
     const take: usize = @intCast(@min(chunk.len, state.left));
-    if (take == 0) return;
+    if (take == 0) return error.StreamFinished;
     var buffer: [16 * 1024]u8 = undefined;
     var i: usize = 0;
     while (i < take) {
@@ -330,6 +335,7 @@ fn streamChunk(context: *anyopaque, chunk: []const u8) anyerror!void {
         i += part;
     }
     state.left -= take;
+    if (state.left == 0) return error.StreamFinished;
 }
 
 /// Включний діапазон байтів файлу.

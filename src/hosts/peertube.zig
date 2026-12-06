@@ -33,8 +33,10 @@ pub fn resolve(d: *diag.Diag, client: *http.Client, embed: []const u8, alloc: Al
         return .{ .url = url };
     };
     // Майстер не віддаємо mpv напряму: ffmpeg відкриє всі варіанти одразу.
-    var master_response = client.get(d, master, &.{}) catch
-        return d.prefix("інстанс не віддав плейлист: ", .{});
+    var master_response = client.get(d, master, &.{}) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Failed => return d.prefix("інстанс не віддав плейлист: ", .{}),
+    };
     defer master_response.deinit(client.gpa);
     if (master_response.status < 200 or master_response.status >= 300) {
         return hosts.unexpectedStatus(d, master_response.status);

@@ -43,10 +43,13 @@ pub const Db = struct {
 
     /// Байти сторінки: з WAL-накладки, якщо вона там є, інакше з основного файла.
     fn page(self: *const Db, d: *diag.Diag, pgno: u32) diag.Error![]const u8 {
+        if (pgno == 0) {
+            return d.set("база cookies пошкоджена: сторінка {d} за межами файла", .{pgno});
+        }
         if (self.frames.get(pgno)) |bytes| return bytes;
         const start = (@as(u64, pgno) - 1) * self.page_size;
         const end = start + self.page_size;
-        if (pgno == 0 or end > self.db.len) {
+        if (end > self.db.len) {
             return d.set("база cookies пошкоджена: сторінка {d} за межами файла", .{pgno});
         }
         return self.db[@intCast(start)..@intCast(end)];
@@ -122,7 +125,8 @@ pub const Db = struct {
         var records: std.ArrayList([]Value) = .empty;
         try self.collect(d, alloc, 1, &records, 0);
         for (records.items) |record| {
-            if (record.len < 5 or record[1] != .text or !mem.eql(u8, record[1].text, table)) continue;
+            if (record.len < 5 or record[0] != .text or !mem.eql(u8, record[0].text, "table") or
+                record[1] != .text or !mem.eql(u8, record[1].text, table)) continue;
             if (record[4] != .text) break;
             return parseColumns(alloc, record[4].text) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
@@ -180,6 +184,9 @@ pub const Db = struct {
                 },
                 // Внутрішня: покажчик на ліву дитину + ключ.
                 0x05 => {
+                    if (cell + 4 > bytes.len) {
+                        return d.set("база cookies пошкоджена: комірка {d} за межами сторінки", .{pgno});
+                    }
                     const child = readInt(u32, bytes[cell..][0..4]);
                     try self.collect(d, alloc, child, out, depth + 1);
                 },
@@ -269,8 +276,9 @@ pub fn open(
     } else return error.Failed;
     if (db_struct.page_size < 512 or db_struct.page_size > 65536 or
         (db_struct.page_size & (db_struct.page_size - 1)) != 0) return error.Failed;
+    if (db_struct.usable < 480 or db_struct.usable > db_struct.page_size) return error.Failed;
 
-    db_struct.frames = try parseWal(gpa, wal);
+    db_struct.frames = try parseWal(gpa, wal, db_struct.page_size);
 
     // Сторінка 1 мусить починатися з підпису SQLite: з основного файла або з WAL.
     const first_page = db_struct.frames.get(1) orelse blk: {
@@ -356,13 +364,17 @@ fn columnName(alloc: Allocator, def: []const u8) (Allocator.Error || error{Corru
 }
 
 /// Останні кадри WAL до найостаннішого коміту: номер сторінки → її байти.
-fn parseWal(gpa: Allocator, wal: []const u8) OpenError!std.AutoHashMapUnmanaged(u32, []const u8) {
+fn parseWal(gpa: Allocator, wal: []const u8, expected_page_size: u32) OpenError!std.AutoHashMapUnmanaged(u32, []const u8) {
     var frames: std.AutoHashMapUnmanaged(u32, []const u8) = .empty;
     errdefer frames.deinit(gpa);
     if (wal.len < 32) return frames;
+    const magic = readInt(u32, wal[0..4]);
+    if (magic != 0x377f0682 and magic != 0x377f0683) return error.Failed;
+    const page_size = readPageSize(wal);
+    if (page_size != expected_page_size) return error.Failed;
     const salt1 = readInt(u32, wal[16..20]);
     const salt2 = readInt(u32, wal[20..24]);
-    const stride: usize = 24 + readPageSize(wal);
+    const stride: usize = 24 + page_size;
 
     // Останній коміт: кадри, де db-size != 0, закривають транзакцію.
     var commits: usize = 0;
@@ -381,7 +393,7 @@ fn parseWal(gpa: Allocator, wal: []const u8) OpenError!std.AutoHashMapUnmanaged(
     var offset: usize = 32;
     for (0..commits) |_| {
         const pgno = readInt(u32, wal[offset..][0..4]);
-        try frames.put(gpa, pgno, wal[offset + 24 ..][0..readPageSize(wal)]);
+        try frames.put(gpa, pgno, wal[offset + 24 ..][0..page_size]);
         offset += stride;
     }
     return frames;
@@ -622,4 +634,16 @@ test "rows: checkpointed base reads the same" {
     defer a.free(junk_path);
     try cwd.writeFile(io, .{ .sub_path = junk_path, .data = "це точно не база" });
     try testing.expectError(error.Failed, open(a, io, cwd, junk_path, null));
+
+    // Зіпсований WAL або невідповідний розмір сторінки — помилка відкриття.
+    const bad_wal_path = try std.Io.Dir.path.join(a, &.{ dir, "bad.wal" });
+    defer a.free(bad_wal_path);
+    const bad_wal: [32]u8 = @splat(0);
+    try cwd.writeFile(io, .{ .sub_path = bad_wal_path, .data = &bad_wal });
+    try testing.expectError(error.Failed, open(a, io, cwd, check_path, bad_wal_path));
+
+    // Нульовий номер сторінки не викликає підтікання.
+    var db2 = try open(a, io, cwd, check_path, null);
+    defer db2.deinit();
+    try testing.expectError(error.Failed, db2.page(&d, 0));
 }

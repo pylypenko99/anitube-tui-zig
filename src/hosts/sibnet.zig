@@ -29,7 +29,7 @@ pub fn resolve(d: *diag.Diag, client: *http.Client, embed: []const u8, alloc: Al
         return d.set("відео видалено або змінилася сторінка плеєра", .{});
     return .{
         .url = try util.fmt(alloc, "https://video.sibnet.ru{s}", .{path}),
-        .headers = try alloc.dupe(http.Header, &.{.{ .name = "Referer", .value = embed }}),
+        .headers = try alloc.dupe(http.Header, &.{.{ .name = "Referer", .value = try alloc.dupe(u8, embed) }}),
     };
 }
 

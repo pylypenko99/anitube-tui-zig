@@ -285,13 +285,26 @@ pub const Screen = struct {
     /// Заповнює прямокутник пробілами зі стилем, кліпаючи в межах екрана.
     pub fn fill(self: *Screen, rect: Rect, style: Style) void {
         if (rect.isEmpty()) return;
+        const x0: u32 = rect.x;
+        const y0: u32 = rect.y;
         const x1 = @min(@as(u32, rect.x) + rect.w, self.cols);
         const y1 = @min(@as(u32, rect.y) + rect.h, self.rows);
-        var y: u32 = rect.y;
+        if (x0 >= x1 or y0 >= y1) return;
+        var y: u32 = y0;
         while (y < y1) : (y += 1) {
-            var x: u32 = rect.x;
+            const ry: u16 = @intCast(y);
+            // Не лишаємо сирітських половин широких літер на межах прямокутника.
+            if (x0 > 0 and self.cellAt(ry, @intCast(x0)).cont) {
+                const left = self.cellAt(ry, @intCast(x0 - 1));
+                left.* = Cell.blank(left.style);
+            }
+            if (x1 < self.cols and self.cellAt(ry, @intCast(x1)).cont) {
+                const right = self.cellAt(ry, @intCast(x1));
+                right.* = Cell.blank(right.style);
+            }
+            var x: u32 = x0;
             while (x < x1) : (x += 1) {
-                self.cellAt(@intCast(y), @intCast(x)).* = Cell.blank(style);
+                self.cellAt(ry, @intCast(x)).* = Cell.blank(style);
             }
         }
     }
@@ -352,11 +365,13 @@ pub const Screen = struct {
             cell.style = style;
             // Якщо тут раніше була широка літера — знімаємо її продовження,
             // інакше стара права половина лишилась би на екрані.
-            if (col + 1 < self.cols and self.cells[idx + 1].cont) {
-                self.cells[idx + 1] = Cell.blank(style);
-            }
             if (cw == 2) {
+                if (col + 2 < self.cols and self.cells[idx + 2].cont) {
+                    self.cells[idx + 2] = Cell.blank(style);
+                }
                 self.cells[idx + 1] = .{ .len = 0, .cont = true, .style = style };
+            } else if (col + 1 < self.cols and self.cells[idx + 1].cont) {
+                self.cells[idx + 1] = Cell.blank(style);
             }
             last = idx;
             col += cw;
@@ -681,6 +696,9 @@ pub const Terminal = struct {
             }
             const now = std.Io.Timestamp.now(self.io, .awake);
             const remaining = now.durationTo(deadline);
+            if (timeout.nanoseconds >= 0 and remaining.nanoseconds <= 0) {
+                return self.timeoutResult();
+            }
             if (builtin.os.tag == .windows) {
                 const wait_ms: win.DWORD = if (timeout.nanoseconds < 0)
                     WAIT_INFINITE
@@ -735,17 +753,15 @@ pub const Terminal = struct {
     }
 };
 
-/// Перетворює тривалість на мілісекунди для poll(); від'ємна — «назавжди».
+/// Перетворює тривалість на мілісекунди для poll(); нуль або менше — без очікування.
 fn pollMs(d: std.Io.Duration) i32 {
-    if (d.nanoseconds < 0) return -1;
     const m = d.toMilliseconds();
     if (m <= 0) return 0;
     return @intCast(@min(m, std.math.maxInt(i32)));
 }
 
-/// Те саме для WaitForSingleObject (DWORD; max — нескінченність).
+/// Те саме для WaitForSingleObject (DWORD).
 fn winMs(d: std.Io.Duration) win.DWORD {
-    if (d.nanoseconds < 0) return WAIT_INFINITE;
     const m = d.toMilliseconds();
     if (m <= 0) return 0;
     return @intCast(@min(m, @as(i64, std.math.maxInt(win.DWORD))));
@@ -992,4 +1008,32 @@ test "Screen.resize: розмір змінюється, буфери очища�
     try testing.expectEqual(@as(u16, 3), s.rows);
     try testing.expect(s.cellAt(0, 0).eql(Cell.blank(.{})));
     try testing.expect(s.cellAt(2, 5).eql(Cell.blank(.{})));
+}
+
+test "pollMs і winMs з від'ємною тривалістю повертають 0" {
+    try testing.expectEqual(@as(i32, 0), pollMs(.fromMilliseconds(-5)));
+    try testing.expectEqual(@as(win.DWORD, 0), winMs(.fromMilliseconds(-5)));
+    try testing.expectEqual(@as(i32, 50), pollMs(.fromMilliseconds(50)));
+}
+
+test "широкі літери не лишають сиріт при writeText і fill" {
+    var s = try Screen.init(testing.allocator, 6, 1);
+    defer s.deinit();
+    _ = s.text(0, 0, "日本語", .{});
+    // Перезапис зі зсувом 1 колонку: права половина «日» (col=1) і «本» (col=2,3) мають бути коректно затерті.
+    _ = s.text(1, 0, "語", .{});
+    try testing.expect(!s.cellAt(0, 0).cont);
+    try testing.expectEqual(@as(u8, ' '), s.cellAt(0, 0).bytes[0]);
+    try testing.expect(!s.cellAt(0, 1).cont);
+    try testing.expect(s.cellAt(0, 2).cont);
+    try testing.expect(!s.cellAt(0, 3).cont);
+    try testing.expectEqual(@as(u8, ' '), s.cellAt(0, 3).bytes[0]);
+
+    // fill поверх лівої/правої половини широкого символу чистить сусіда.
+    _ = s.text(0, 0, "日本語", .{});
+    s.fill(.{ .x = 1, .y = 0, .w = 2, .h = 1 }, .{});
+    try testing.expectEqual(@as(u8, ' '), s.cellAt(0, 0).bytes[0]);
+    try testing.expect(!s.cellAt(0, 0).cont);
+    try testing.expectEqual(@as(u8, ' '), s.cellAt(0, 3).bytes[0]);
+    try testing.expect(!s.cellAt(0, 3).cont);
 }
