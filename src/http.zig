@@ -219,6 +219,7 @@ pub fn networkMessage(err: anyerror) []const u8 {
         "SocketNotConnected",      "AddressInUse",          "ProcessFdQuotaExceeded", "SystemFdQuotaExceeded",
         "Unexpected",              "Unanticipated",         "OperationAborted",    "InputOutput",
         "IsDir",                   "NotSupported",          "OutOfMemory",         "ReadFailed",
+        "WriteFailed",             "HttpConnectionClosing", "HttpRequestTruncated",
     };
     for (connection) |c| if (std.mem.eql(u8, c, name)) return "немає з'єднання з сайтом";
     if (std.mem.eql(u8, name, "UnexpectedStatus")) return "помилка відповіді сервера";
@@ -314,20 +315,46 @@ fn perform(job: *Job) void {
 }
 
 fn doRequest(job: *Job) anyerror!Response {
-    const gpa = job.gpa;
     const uri = try std.Uri.parse(job.url);
-    var req = try job.core.http.request(job.method, uri, .{
-        .headers = .{
-            .user_agent = .{ .override = job.user_agent },
-            .accept_encoding = .omit,
-            .content_type = if (job.content_type) |ct| .{ .override = ct } else .default,
-        },
-        // Cookie лишається в extra_headers: у Zig 0.17.1 `sendHead` privileged_headers
-        // не пише взагалі, тож сесія до сайту просто не доходила б.
-        .extra_headers = job.headers,
-    });
-    defer req.deinit();
+    var retried = false;
+    while (true) {
+        var req = try job.core.http.request(job.method, uri, .{
+            .headers = .{
+                .user_agent = .{ .override = job.user_agent },
+                .accept_encoding = .omit,
+                .content_type = if (job.content_type) |ct| .{ .override = ct } else .default,
+            },
+            // Cookie лишається в extra_headers: у Zig 0.17.1 `sendHead` privileged_headers
+            // не пише взагалі, тож сесія до сайту просто не доходила б.
+            .extra_headers = job.headers,
+        });
+        defer req.deinit();
+        // Після збою стан з'єднання невідомий: воно закривається, а не вертається в пул,
+        // і `deinit` не дочитує тіло (у потоку MEGA це сотні мегабайтів).
+        errdefer if (req.connection) |connection| {
+            connection.closing = true;
+        };
 
+        var redirect_buffer: [8192]u8 = undefined;
+        var response = sendAndReceiveHead(job, &req, &redirect_buffer) catch |err| switch (err) {
+            // Keep-alive з'єднання, що довго лежало в пулі (скажімо, поки йшла серія),
+            // сервер уже закрив, і запит на ньому обривається без відповіді. Решта вільних
+            // з'єднань простоювала не менше: їх теж закриваємо й повторюємо запит на новому.
+            error.HttpConnectionClosing, error.ReadFailed, error.WriteFailed => {
+                if (retried) return err;
+                retried = true;
+                if (req.connection) |connection| connection.closing = true;
+                dropIdleConnections(&job.core.http);
+                continue;
+            },
+            else => return err,
+        };
+        return readBody(job, &response);
+    }
+}
+
+/// Надсилає запит і чекає на заголовок відповіді; за переадресаціями йде `receiveHead`.
+fn sendAndReceiveHead(job: *Job, req: *std.http.Client.Request, redirect_buffer: []u8) !std.http.Client.Response {
     if (job.method == .POST) {
         req.transfer_encoding = .{ .content_length = job.payload.len };
         var body = try req.sendBodyUnflushed(&.{});
@@ -337,9 +364,19 @@ fn doRequest(job: *Job) anyerror!Response {
     } else {
         try req.sendBodiless();
     }
+    return req.receiveHead(redirect_buffer);
+}
 
-    var redirect_buffer: [8192]u8 = undefined;
-    var response = try req.receiveHead(&redirect_buffer);
+/// Закриває вільні з'єднання пулу; ті, на яких зараз ідуть запити, лишаються.
+fn dropIdleConnections(client: *std.http.Client) void {
+    const pool = &client.connection_pool;
+    const size = (std.http.Client.ConnectionPool{}).free_size;
+    pool.resize(client.io, 0) catch return;
+    pool.resize(client.io, size) catch {};
+}
+
+fn readBody(job: *Job, response: *std.http.Client.Response) anyerror!Response {
+    const gpa = job.gpa;
     const status: u16 = @intFromEnum(response.head.status);
     // Рядки заголовків живуть у буфері, який знищується разом із початком читання тіла.
     const content_type: ?[]const u8 = if (response.head.content_type) |ct| try gpa.dupe(u8, ct) else null;
@@ -367,4 +404,57 @@ fn doRequest(job: *Job) anyerror!Response {
         else => return err,
     };
     return .{ .status = status, .content_type = content_type, .body = body };
+}
+
+/// Тестовий сервер: відповідає на один запит і закриває з'єднання без
+/// `Connection: close`, як сайт, у якого скінчився тайм-аут keep-alive.
+fn serveOncePerConnection(io: Io, server: *Io.net.Server) !void {
+    var served: u32 = 0;
+    while (true) {
+        const conn = try server.accept(io);
+        defer conn.close(io);
+        var head: [4096]u8 = undefined;
+        var used: usize = 0;
+        while (std.mem.indexOf(u8, head[0..used], "\r\n\r\n") == null) {
+            var data: [1][]u8 = .{head[used..]};
+            const n = try conn.read(io, &data);
+            if (n == 0) return error.EndOfStream;
+            used += n;
+        }
+        served += 1;
+        var text: [64]u8 = undefined;
+        const reply = try std.fmt.bufPrint(&text, "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n{d}", .{served});
+        var buffer: [64]u8 = undefined;
+        var writer = conn.writer(io, &buffer);
+        try writer.interface.writeAll(reply);
+        try writer.interface.flush();
+    }
+}
+
+test "keep-alive connection closed by the server is replaced with a new one" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var address = try Io.net.IpAddress.parseIp4("127.0.0.1", 0);
+    var server = try address.listen(io, .{});
+    defer server.deinit(io);
+    var task = try io.concurrent(serveOncePerConnection, .{ io, &server });
+    defer task.cancel(io) catch {};
+
+    const url = try util.fmt(a, "http://127.0.0.1:{d}/", .{server.socket.address.getPort()});
+    defer a.free(url);
+    var client = try Client.init(a, io, "test", .fromSeconds(10));
+    defer client.deinit();
+    var d = diag.Diag.init(a);
+    defer d.deinit();
+
+    var first = try client.get(&d, url, &.{});
+    defer first.deinit(a);
+    try std.testing.expectEqualStrings("1", first.body);
+
+    // З'єднання лишилося в пулі, а сервер його вже закрив, як за час серії.
+    const result = client.get(&d, url, &.{});
+    try std.testing.expectEqualStrings("", d.message());
+    var second = try result;
+    defer second.deinit(a);
+    try std.testing.expectEqualStrings("2", second.body);
 }
